@@ -117,13 +117,21 @@
             flex: 1;
             font-size: 18px;
             font-weight: bold;
-            border: none;
+            border: 2px solid transparent; /* Invisible border to prevent layout shift */
             border-radius: 8px;
             cursor: pointer;
             color: white;
-            transition: opacity 0.2s;
+            transition: all 0.1s ease-in-out;
         }
         
+        /* The Animation Class */
+        .button-pressed {
+            transform: scale(0.95);
+            filter: brightness(1.3);
+            border-color: rgba(255,255,255,0.5);
+            box-shadow: 0 0 10px rgba(255,255,255,0.2);
+        }
+
         .btn-home { background-color: #555; max-width: 80px;}
         .btn-show { background-color: #007aff; }
         .btn-again { background-color: #ff3b30; }
@@ -161,10 +169,11 @@
             <button id="btn-show" class="btn-show" onclick="sendAction('show_answer')">Show Answer</button>
             
             <div id="rating-container" class="hidden" style="display:flex; flex:1; gap:10px;">
-                <button class="btn-again" onclick="rate(1)">1 (Q)</button>
-                <button class="btn-hard" onclick="rate(2)">2 (W)</button>
-                <button class="btn-good" onclick="rate(3)">3 (E)</button>
-                <button class="btn-easy" onclick="rate(4)">4 (R)</button>
+                <!-- Added IDs here so we can find them by JS -->
+                <button id="btn-rate-1" class="btn-again" onclick="rate(1)">Again</button>
+                <button id="btn-rate-2" class="btn-hard" onclick="rate(2)">Hard</button>
+                <button id="btn-rate-3" class="btn-good" onclick="rate(3)">Good</button>
+                <button id="btn-rate-4" class="btn-easy" onclick="rate(4)">Easy</button>
             </div>
         </div>
     </div>
@@ -175,6 +184,7 @@
         let currentState = 'loading'; 
         let currentDeckIndex = 0; 
         let deckElements = [];    
+        let isProcessing = false; // Prevent double clicks
 
         function updateDebug(keyName) {
             document.getElementById('debug-state').innerText = currentState;
@@ -214,6 +224,10 @@
 
         // --- HANDLER: Show Card ---
         socket.on('update_card', (data) => {
+            // Clear any previous animation states
+            clearAnimations();
+            isProcessing = false;
+
             switchScreen('screen-reviewer');
             console.log("Card Update:", data);
             
@@ -227,7 +241,6 @@
             const contentDiv = document.getElementById('card-content');
             contentDiv.innerHTML = data.html;
 
-            // Fix scripts
             Array.from(contentDiv.getElementsByTagName("script")).forEach(oldScript => {
                 const newScript = document.createElement("script");
                 Array.from(oldScript.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value));
@@ -272,18 +285,36 @@
             }
         }
 
+        function clearAnimations() {
+             document.querySelectorAll('button').forEach(b => b.classList.remove('button-pressed'));
+        }
+
         function selectDeck(id) {
             socket.emit('user_action', { action: 'select_deck', value: id });
         }
 
         function sendAction(actionType) {
-            console.log("Sending Action:", actionType);
             socket.emit('user_action', { action: actionType });
         }
 
+        // --- ANIMATED RATING LOGIC ---
         function rate(ratingValue) {
-            console.log("Rating:", ratingValue);
-            socket.emit('user_action', { action: 'rate', value: ratingValue });
+            if (isProcessing) return; // Prevent double firing
+            isProcessing = true;
+
+            // 1. Find the button corresponding to this rating
+            const btn = document.getElementById(`btn-rate-${ratingValue}`);
+            
+            // 2. Add animation class
+            if (btn) {
+                btn.classList.add('button-pressed');
+            }
+
+            // 3. Wait 150ms for the user to see the feedback, then send
+            setTimeout(() => {
+                console.log("Rating sent:", ratingValue);
+                socket.emit('user_action', { action: 'rate', value: ratingValue });
+            }, 150);
         }
 
         // --- KEYBOARD CONTROLS ---
@@ -292,7 +323,6 @@
             const code = event.code; 
             
             updateDebug(code);
-            console.log("Key:", key, "Code:", code, "State:", currentState);
 
             // --- SCENARIO 1: DECK SELECTION ---
             if (currentState === 'decks') {
@@ -335,26 +365,23 @@
 
             if (currentState === 'question') {
                 if (code === 'Space' || code === 'Enter') {
-                    sendAction('show_answer');
+                    // Add feedback to Show Answer button too
+                    const btn = document.getElementById('btn-show');
+                    btn.classList.add('button-pressed');
+                    setTimeout(() => sendAction('show_answer'), 100);
                     event.preventDefault();
                 }
             } 
             else if (currentState === 'answer') {
-                // Updated Key Map (Q, W, E, R)
-                
-                // Rating 1 (Again) - Q
                 if (key === 'q' || code === 'KeyQ') {
                     rate(1); event.preventDefault(); 
                 }
-                // Rating 2 (Hard) - W
                 if (key === 'w' || code === 'KeyW') {
                     rate(2); event.preventDefault(); 
                 }
-                // Rating 3 (Good) - E or Space
                 if (key === 'e' || code === 'KeyE' || code === 'Space') {
                     rate(3); event.preventDefault(); 
                 }
-                // Rating 4 (Easy) - R
                 if (key === 'r' || code === 'KeyR') {
                     rate(4); event.preventDefault(); 
                 }
