@@ -41,10 +41,23 @@ socketio = SocketIO(app, cors_allowed_origins="*")
 col = None
 current_card = None
 
+def wait_for_media_sync():
+    """Blocks until background media sync is finished."""
+    print("Waiting for media sync to complete...")
+    while True:
+        status = col.media_sync_status()
+        # Print progress to terminal (overwrite line)
+        sys.stdout.write(f"\rMedia Status: {status}")
+        sys.stdout.flush()
+        
+        if not status.active:
+            print("\nMedia sync finished!")
+            break
+        time.sleep(1)
+
 def sync_with_ankiweb(user, pw, is_new_db=False):
     """
     Performs sync logic handling redirects and full-sync requirements.
-    If is_new_db is True, it FORCES a full download.
     Returns True if a Full Sync (Download) occurred and DB needs reloading.
     """
     print(f"Authenticating as {user}...")
@@ -64,7 +77,7 @@ def sync_with_ankiweb(user, pw, is_new_db=False):
         # 1. Handshake / Probe (Checks for changes & redirects)
         output = col.sync_collection(auth, True)
 
-        # 2. Handle Redirects
+        # 2. Handle Redirects (Crucial for sharded servers like sync21)
         if output.new_endpoint:
             print(f"Server requested redirect to: {output.new_endpoint}")
             auth.endpoint = output.new_endpoint
@@ -78,23 +91,22 @@ def sync_with_ankiweb(user, pw, is_new_db=False):
         if output.required == SyncOutput.FULL_SYNC or output.required == 3 or is_new_db:
             print("Full Sync Required (or Fresh DB). Starting Download...")
             
+            # Try to find USN from the output or status
+            server_usn = getattr(output, 'server_usn', 0)
+            if server_usn == 0:
+                 try:
+                     status = col.sync_status(auth)
+                     server_usn = getattr(status, 'server_usn', 0)
+                 except:
+                     pass
+            
+            print(f"Using USN: {server_usn}")
+            
             # Abort partial state
             col.backend.abort_sync()
             
             # Perform Full Download
             if hasattr(col, 'full_upload_or_download'):
-                # We need the correct USN. If output didn't have it, we try to fetch status or default to 0.
-                server_usn = getattr(output, 'server_usn', 0)
-                if server_usn == 0:
-                     # Fallback: Try getting status explicitly if we didn't get USN from sync_collection
-                     try:
-                         status = col.sync_status(auth)
-                         server_usn = getattr(status, 'server_usn', 0)
-                     except:
-                         pass
-
-                print(f"Executing download with USN: {server_usn}")
-                
                 col.full_upload_or_download(
                     auth=auth, 
                     server_usn=server_usn, 
@@ -104,6 +116,8 @@ def sync_with_ankiweb(user, pw, is_new_db=False):
                 
                 print("Syncing Media...")
                 col.sync_media(auth)
+                wait_for_media_sync()
+                
                 return True # Signal that we need a reload
             else:
                 print("Error: Anki library missing full_upload_or_download method.")
@@ -112,12 +126,14 @@ def sync_with_ankiweb(user, pw, is_new_db=False):
         elif output.required == SyncOutput.NO_CHANGES:
             print("Collection is already in sync.")
             col.sync_media(auth)
+            wait_for_media_sync()
             return False
             
         else:
             # Normal incremental sync happened
             print("Incremental sync complete.")
             col.sync_media(auth)
+            wait_for_media_sync()
             return False
 
     except Exception as e:
@@ -151,12 +167,14 @@ def init_anki():
                     print("Reloading collection to apply changes...")
                     col.close()
                     col = None # Clear ref
+                    
+                    # Give SQLite a moment to release file locks
                     time.sleep(0.5) 
+                    
                     col = Collection(COLLECTION_PATH)
                     print(f"Collection re-opened. Deck count: {len(col.decks.all_names_and_ids())}")
                 elif new_db_created:
-                     # Double check if we have decks now
-                     if len(col.decks.all_names_and_ids()) > 1: # >1 because Default deck always exists
+                     if len(col.decks.all_names_and_ids()) > 1:
                          print("New DB created and synced successfully (via incremental).")
                      else:
                          print("WARNING: New DB created but collection seems empty.")

@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Anki Zero Prototype</title>
-    <!-- Fixed script source URL -->
     <script src="https://cdn.socket.io/4.0.0/socket.io.min.js"></script>
     
     <style>
@@ -17,12 +16,27 @@
             display: flex;
             flex-direction: column;
             height: 100vh;
-            overflow: hidden; /* Prevent body scroll, we scroll the container */
+            overflow: hidden; 
+        }
+
+        /* --- DEBUG OVERLAY --- */
+        #debug-overlay {
+            position: fixed;
+            top: 10px;
+            right: 10px;
+            background: rgba(0,0,0,0.8);
+            color: lime;
+            padding: 5px 10px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 12px;
+            z-index: 9999;
+            pointer-events: none; 
         }
 
         /* --- SCREENS --- */
         .screen {
-            display: none; /* Hidden by default */
+            display: none; 
             flex-direction: column;
             height: 100%;
             width: 100%;
@@ -35,18 +49,25 @@
         #deck-list {
             padding: 20px;
             overflow-y: auto;
+            flex: 1;
         }
         .deck-item {
             background-color: #3a3a3c;
             padding: 20px;
             margin-bottom: 10px;
             border-radius: 8px;
+            border: 2px solid transparent; 
             cursor: pointer;
             font-size: 18px;
             font-weight: bold;
-            transition: background-color 0.2s;
+            transition: all 0.1s;
         }
-        .deck-item:active { background-color: #505053; }
+        
+        .selected-deck {
+            background-color: #007aff; 
+            border-color: #fff;
+            transform: scale(1.02);    
+        }
 
         /* --- CARD REVIEW STYLES --- */
         #card-container {
@@ -55,13 +76,13 @@
             display: flex;
             flex-direction: column;
             align-items: center;
-            overflow-y: auto; /* This is the scrollable area */
+            overflow-y: auto; 
             width: 100%;
             box-sizing: border-box;
-            scroll-behavior: smooth; /* Makes up/down keys look nice */
+            scroll-behavior: smooth;
+            outline: none; /* Remove blue focus ring */
         }
 
-        /* Center content vertically without cutting off */
         #card-content {
             margin-top: auto;
             margin-bottom: auto;
@@ -102,9 +123,7 @@
             color: white;
             transition: opacity 0.2s;
         }
-        button:active { opacity: 0.7; }
-
-        /* Colors */
+        
         .btn-home { background-color: #555; max-width: 80px;}
         .btn-show { background-color: #007aff; }
         .btn-again { background-color: #ff3b30; }
@@ -117,6 +136,11 @@
 </head>
 <body>
 
+    <div id="debug-overlay">
+        State: <span id="debug-state">Init</span><br>
+        Last Key: <span id="debug-key">-</span>
+    </div>
+
     <style id="anki-css"></style>
 
     <!-- SCREEN 1: DECK LIST -->
@@ -127,23 +151,20 @@
 
     <!-- SCREEN 2: REVIEWER -->
     <div id="screen-reviewer" class="screen">
-        <div id="card-container">
+        <!-- tabindex="-1" allows this div to receive keyboard focus -->
+        <div id="card-container" tabindex="-1">
             <div id="card-content">Loading...</div>
         </div>
 
         <div id="controls">
-            <!-- Always visible Home button -->
             <button class="btn-home" onclick="sendAction('home')">Back</button>
-
-            <!-- Show Answer -->
-            <button id="btn-show" class="btn-show" onclick="sendAction('show_answer')">Show Answer (Space)</button>
+            <button id="btn-show" class="btn-show" onclick="sendAction('show_answer')">Show Answer</button>
             
-            <!-- Ratings -->
             <div id="rating-container" class="hidden" style="display:flex; flex:1; gap:10px;">
-                <button class="btn-again" onclick="rate(1)">1</button>
-                <button class="btn-hard" onclick="rate(2)">2</button>
-                <button class="btn-good" onclick="rate(3)">3</button>
-                <button class="btn-easy" onclick="rate(4)">4</button>
+                <button class="btn-again" onclick="rate(1)">1 (Q)</button>
+                <button class="btn-hard" onclick="rate(2)">2 (W)</button>
+                <button class="btn-good" onclick="rate(3)">3 (E)</button>
+                <button class="btn-easy" onclick="rate(4)">4 (R)</button>
             </div>
         </div>
     </div>
@@ -151,25 +172,44 @@
     <script>
         const socket = io();
         
-        // Track current state to know what keys do
-        let currentState = 'loading'; // 'decks', 'question', 'answer'
+        let currentState = 'loading'; 
+        let currentDeckIndex = 0; 
+        let deckElements = [];    
+
+        function updateDebug(keyName) {
+            document.getElementById('debug-state').innerText = currentState;
+            if(keyName) document.getElementById('debug-key').innerText = keyName;
+        }
+
+        function resetFocus() {
+            // Force focus back to the container so keyboard events trigger on body/div
+            // instead of getting stuck on a hidden button
+            const container = document.getElementById('card-container');
+            if(container) container.focus();
+        }
 
         // --- HANDLER: Show Deck List ---
         socket.on('show_decks', (decks) => {
             switchScreen('screen-decks');
             currentState = 'decks';
+            updateDebug();
+            
             const list = document.getElementById('deck-list');
             list.innerHTML = '';
+            deckElements = []; 
             
-            decks.forEach(deck => {
+            decks.forEach((deck, index) => {
                 const div = document.createElement('div');
                 div.className = 'deck-item';
                 div.innerText = deck.name;
-                div.onclick = () => {
-                    socket.emit('user_action', { action: 'select_deck', value: deck.id });
-                };
+                div.dataset.id = deck.id;
+                div.onclick = () => selectDeck(deck.id);
                 list.appendChild(div);
+                deckElements.push(div);
             });
+
+            currentDeckIndex = 0;
+            updateDeckVisuals();
         });
 
         // --- HANDLER: Show Card ---
@@ -177,8 +217,8 @@
             switchScreen('screen-reviewer');
             console.log("Card Update:", data);
             
-            // Update state tracker
             if (data.state) currentState = data.state;
+            updateDebug();
 
             if (data.css) {
                 document.getElementById('anki-css').innerHTML = data.css;
@@ -197,6 +237,7 @@
 
             updateControls(data.state);
             document.getElementById('card-container').scrollTop = 0;
+            resetFocus();
         });
 
         // --- HELPERS ---
@@ -217,58 +258,113 @@
                 ratingContainer.classList.remove('hidden');
                 ratingContainer.style.display = 'flex';
             } else {
-                // Finished
                 btnShow.classList.add('hidden');
                 ratingContainer.classList.add('hidden');
             }
         }
 
+        function updateDeckVisuals() {
+            deckElements.forEach(el => el.classList.remove('selected-deck'));
+            if (deckElements[currentDeckIndex]) {
+                const el = deckElements[currentDeckIndex];
+                el.classList.add('selected-deck');
+                el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            }
+        }
+
+        function selectDeck(id) {
+            socket.emit('user_action', { action: 'select_deck', value: id });
+        }
+
         function sendAction(actionType) {
+            console.log("Sending Action:", actionType);
             socket.emit('user_action', { action: actionType });
         }
 
         function rate(ratingValue) {
+            console.log("Rating:", ratingValue);
             socket.emit('user_action', { action: 'rate', value: ratingValue });
         }
 
         // --- KEYBOARD CONTROLS ---
-        document.addEventListener('keydown', (event) => {
+        window.addEventListener('keydown', (event) => {
             const key = event.key;
+            const code = event.code; 
+            
+            updateDebug(code);
+            console.log("Key:", key, "Code:", code, "State:", currentState);
 
-            // SCROLLING LOGIC
-            // We specifically target the card-container because that's what has the scrollbar
-            const container = document.getElementById('card-container');
-            const scrollAmount = 100; // Pixels to scroll per press
-
-            if (key === 'ArrowUp') {
-                container.scrollBy({ top: -scrollAmount, behavior: 'smooth' });
-                event.preventDefault(); // Stop page from doing weird stuff
+            // --- SCENARIO 1: DECK SELECTION ---
+            if (currentState === 'decks') {
+                if (code === 'ArrowDown') {
+                    currentDeckIndex++;
+                    if (currentDeckIndex >= deckElements.length) currentDeckIndex = deckElements.length - 1; 
+                    updateDeckVisuals();
+                    event.preventDefault();
+                }
+                if (code === 'ArrowUp') {
+                    currentDeckIndex--;
+                    if (currentDeckIndex < 0) currentDeckIndex = 0;
+                    updateDeckVisuals();
+                    event.preventDefault();
+                }
+                if (code === 'Enter' || code === 'Space') {
+                    if(deckElements[currentDeckIndex]) {
+                        const selectedId = deckElements[currentDeckIndex].dataset.id;
+                        selectDeck(selectedId);
+                    }
+                    event.preventDefault();
+                }
                 return;
             }
-            if (key === 'ArrowDown') {
+
+            // --- SCENARIO 2: REVIEWER ---
+            const container = document.getElementById('card-container');
+            const scrollAmount = 100;
+
+            if (code === 'ArrowUp') {
+                container.scrollBy({ top: -scrollAmount, behavior: 'smooth' });
+                event.preventDefault();
+                return;
+            }
+            if (code === 'ArrowDown') {
                 container.scrollBy({ top: scrollAmount, behavior: 'smooth' });
                 event.preventDefault();
                 return;
             }
 
-            // ANKI LOGIC
             if (currentState === 'question') {
-                if (key === ' ' || key === 'Enter') {
+                if (code === 'Space' || code === 'Enter') {
                     sendAction('show_answer');
+                    event.preventDefault();
                 }
             } 
             else if (currentState === 'answer') {
-                if (key === '1') rate(1);
-                if (key === '2') rate(2);
-                if (key === '3' || key === ' ') rate(3); // Space usually defaults to Good
-                if (key === '4') rate(4);
+                // Updated Key Map (Q, W, E, R)
+                
+                // Rating 1 (Again) - Q
+                if (key === 'q' || code === 'KeyQ') {
+                    rate(1); event.preventDefault(); 
+                }
+                // Rating 2 (Hard) - W
+                if (key === 'w' || code === 'KeyW') {
+                    rate(2); event.preventDefault(); 
+                }
+                // Rating 3 (Good) - E or Space
+                if (key === 'e' || code === 'KeyE' || code === 'Space') {
+                    rate(3); event.preventDefault(); 
+                }
+                // Rating 4 (Easy) - R
+                if (key === 'r' || code === 'KeyR') {
+                    rate(4); event.preventDefault(); 
+                }
             }
             
-            // Back Button (Escape)
-            if (key === 'Escape' && currentState !== 'decks') {
+            if (code === 'Escape') {
                 sendAction('home');
+                event.preventDefault();
             }
-        });
+        }, true); 
 
     </script>
 </body>
