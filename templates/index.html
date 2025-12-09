@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Force mobile scaling -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Anki Zero Prototype</title>
     <script src="https://cdn.socket.io/4.0.0/socket.io.min.js"></script>
     
@@ -17,19 +18,21 @@
             flex-direction: column;
             height: 100vh;
             overflow: hidden; 
+            /* Set a massive base font size for the small screen */
+            font-size: 22px;
         }
 
         /* --- DEBUG OVERLAY --- */
         #debug-overlay {
             position: fixed;
-            top: 10px;
-            right: 10px;
+            top: 5px;
+            right: 5px;
             background: rgba(0,0,0,0.8);
             color: lime;
-            padding: 5px 10px;
+            padding: 4px 8px;
             border-radius: 4px;
             font-family: monospace;
-            font-size: 12px;
+            font-size: 14px; /* Larger debug text */
             z-index: 9999;
             pointer-events: none; 
         }
@@ -47,18 +50,18 @@
 
         /* --- DECK LIST STYLES --- */
         #deck-list {
-            padding: 20px;
+            padding: 15px;
             overflow-y: auto;
             flex: 1;
         }
         .deck-item {
             background-color: #3a3a3c;
-            padding: 20px;
-            margin-bottom: 10px;
-            border-radius: 8px;
-            border: 2px solid transparent; 
+            padding: 25px; /* Larger hit area */
+            margin-bottom: 15px;
+            border-radius: 12px;
+            border: 4px solid transparent; /* Thicker border for visibility */
             cursor: pointer;
-            font-size: 18px;
+            font-size: 28px; /* BIG TEXT for deck names */
             font-weight: bold;
             transition: all 0.1s;
         }
@@ -72,7 +75,7 @@
         /* --- CARD REVIEW STYLES --- */
         #card-container {
             flex: 1;
-            padding: 20px;
+            padding: 10px;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -80,15 +83,17 @@
             width: 100%;
             box-sizing: border-box;
             scroll-behavior: smooth;
-            outline: none; /* Remove blue focus ring */
+            outline: none; 
         }
 
+        /* THE MAGIC ZOOM: Make card content 150% larger */
         #card-content {
             margin-top: auto;
             margin-bottom: auto;
             width: 100%;
             max-width: 800px;
             text-align: center;
+            zoom: 1.5; /* <--- This scales up the Anki card HTML/Images */
         }
 
         #card-content img {
@@ -99,40 +104,45 @@
             margin: 10px auto;
         }
 
-        .card { background-color: transparent !important; color: #fff !important; }
+        /* Force card text to inherit our size if it's too small */
+        .card { 
+            background-color: transparent !important; 
+            color: #fff !important; 
+            font-size: 120% !important; /* Bump it even further if needed */
+        }
 
         /* Controls */
         #controls {
             background-color: #1a1a1a;
-            padding: 20px;
-            border-top: 1px solid #444;
+            padding: 15px;
+            border-top: 2px solid #444;
             display: flex;
             gap: 10px;
             justify-content: center;
             flex-shrink: 0;
+            min-height: 80px; /* Ensure buttons are tall */
         }
 
         button {
-            padding: 15px 0;
+            padding: 0;
             flex: 1;
-            font-size: 18px;
+            font-size: 24px; /* BIG button text */
             font-weight: bold;
-            border: 2px solid transparent; /* Invisible border to prevent layout shift */
-            border-radius: 8px;
+            border: 3px solid transparent; 
+            border-radius: 10px;
             cursor: pointer;
             color: white;
             transition: all 0.1s ease-in-out;
         }
         
-        /* The Animation Class */
         .button-pressed {
             transform: scale(0.95);
             filter: brightness(1.3);
-            border-color: rgba(255,255,255,0.5);
-            box-shadow: 0 0 10px rgba(255,255,255,0.2);
+            border-color: rgba(255,255,255,0.8);
+            box-shadow: 0 0 15px rgba(255,255,255,0.3);
         }
 
-        .btn-home { background-color: #555; max-width: 80px;}
+        .btn-home { background-color: #555; max-width: 100px;}
         .btn-show { background-color: #007aff; }
         .btn-again { background-color: #ff3b30; }
         .btn-hard { background-color: #ff9500; }
@@ -153,27 +163,25 @@
 
     <!-- SCREEN 1: DECK LIST -->
     <div id="screen-decks" class="screen">
-        <h2 style="text-align: center; padding: 10px;">Select Deck</h2>
+        <h2 style="text-align: center; padding: 15px; font-size: 32px; margin: 0;">Select Deck</h2>
         <div id="deck-list"></div>
     </div>
 
     <!-- SCREEN 2: REVIEWER -->
     <div id="screen-reviewer" class="screen">
-        <!-- tabindex="-1" allows this div to receive keyboard focus -->
         <div id="card-container" tabindex="-1">
             <div id="card-content">Loading...</div>
         </div>
 
         <div id="controls">
             <button class="btn-home" onclick="sendAction('home')">Back</button>
-            <button id="btn-show" class="btn-show" onclick="sendAction('show_answer')">Show Answer</button>
+            <button id="btn-show" class="btn-show" onclick="sendAction('show_answer')">Show</button>
             
-            <div id="rating-container" class="hidden" style="display:flex; flex:1; gap:10px;">
-                <!-- Added IDs here so we can find them by JS -->
-                <button id="btn-rate-1" class="btn-again" onclick="rate(1)">Again</button>
-                <button id="btn-rate-2" class="btn-hard" onclick="rate(2)">Hard</button>
-                <button id="btn-rate-3" class="btn-good" onclick="rate(3)">Good</button>
-                <button id="btn-rate-4" class="btn-easy" onclick="rate(4)">Easy</button>
+            <div id="rating-container" class="hidden" style="display:flex; flex:1; gap:8px;">
+                <button id="btn-rate-1" class="btn-again" onclick="rate(1)">1</button>
+                <button id="btn-rate-2" class="btn-hard" onclick="rate(2)">2</button>
+                <button id="btn-rate-3" class="btn-good" onclick="rate(3)">3</button>
+                <button id="btn-rate-4" class="btn-easy" onclick="rate(4)">4</button>
             </div>
         </div>
     </div>
@@ -184,7 +192,7 @@
         let currentState = 'loading'; 
         let currentDeckIndex = 0; 
         let deckElements = [];    
-        let isProcessing = false; // Prevent double clicks
+        let isProcessing = false; 
 
         function updateDebug(keyName) {
             document.getElementById('debug-state').innerText = currentState;
@@ -192,13 +200,10 @@
         }
 
         function resetFocus() {
-            // Force focus back to the container so keyboard events trigger on body/div
-            // instead of getting stuck on a hidden button
             const container = document.getElementById('card-container');
             if(container) container.focus();
         }
 
-        // --- HANDLER: Show Deck List ---
         socket.on('show_decks', (decks) => {
             switchScreen('screen-decks');
             currentState = 'decks';
@@ -222,9 +227,7 @@
             updateDeckVisuals();
         });
 
-        // --- HANDLER: Show Card ---
         socket.on('update_card', (data) => {
-            // Clear any previous animation states
             clearAnimations();
             isProcessing = false;
 
@@ -253,7 +256,6 @@
             resetFocus();
         });
 
-        // --- HELPERS ---
         function switchScreen(screenId) {
             document.querySelectorAll('.screen').forEach(s => s.classList.remove('active-screen'));
             document.getElementById(screenId).classList.add('active-screen');
@@ -297,34 +299,27 @@
             socket.emit('user_action', { action: actionType });
         }
 
-        // --- ANIMATED RATING LOGIC ---
         function rate(ratingValue) {
-            if (isProcessing) return; // Prevent double firing
+            if (isProcessing) return; 
             isProcessing = true;
 
-            // 1. Find the button corresponding to this rating
             const btn = document.getElementById(`btn-rate-${ratingValue}`);
-            
-            // 2. Add animation class
             if (btn) {
                 btn.classList.add('button-pressed');
             }
 
-            // 3. Wait 150ms for the user to see the feedback, then send
             setTimeout(() => {
                 console.log("Rating sent:", ratingValue);
                 socket.emit('user_action', { action: 'rate', value: ratingValue });
             }, 150);
         }
 
-        // --- KEYBOARD CONTROLS ---
         window.addEventListener('keydown', (event) => {
             const key = event.key;
             const code = event.code; 
             
             updateDebug(code);
 
-            // --- SCENARIO 1: DECK SELECTION ---
             if (currentState === 'decks') {
                 if (code === 'ArrowDown') {
                     currentDeckIndex++;
@@ -348,7 +343,6 @@
                 return;
             }
 
-            // --- SCENARIO 2: REVIEWER ---
             const container = document.getElementById('card-container');
             const scrollAmount = 100;
 
@@ -365,7 +359,6 @@
 
             if (currentState === 'question') {
                 if (code === 'Space' || code === 'Enter') {
-                    // Add feedback to Show Answer button too
                     const btn = document.getElementById('btn-show');
                     btn.classList.add('button-pressed');
                     setTimeout(() => sendAction('show_answer'), 100);
