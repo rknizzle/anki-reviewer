@@ -32,6 +32,13 @@ class Panel:
     board_margin: float  # from that edge to the board's own edge
 
 
+# What to measure of the chosen one. unconfirmed_sizes() has these too.
+PANEL_UNCONFIRMED = {
+    "outline": "the whole panel: width, height and thickness, from the drawing or photos",
+    "antenna_margin": "from the picture to the panel's edge at the antenna end",
+    "board_margin": "from that edge of the panel to the board's edge",
+}
+
 # UNCONFIRMED, both. 2.4": from DWG, and flush with the board's end in the photo. 2.2": the picture's size goes with that
 # diagonal; the outline and place are from LilyGO's photo and the window in STEP, about 0.5 mm either way.
 PANELS = {
@@ -327,4 +334,5 @@ BOUGHT = [
 
 def unconfirmed_sizes():
     """Name, value and reason of everything to measure."""
-    return [(f.name, f.default, f.metadata["unconfirmed"]) for f in fields(Params) if "unconfirmed" in f.metadata]
+    sizes = [(f.name, f.default, f.metadata["unconfirmed"]) for f in fields(Params) if "unconfirmed" in f.metadata]
+    return sizes + [(name, getattr(PARAMS.screen, name), why) for name, why in PANEL_UNCONFIRMED.items()]

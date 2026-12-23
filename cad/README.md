@@ -31,11 +31,16 @@ Do this with calipers, with USB and the battery unplugged. Hold the board with t
 marked "from the middle" are from the middle of the board's four holes: right and up are plus, left and down are minus. If a
 number is off by more than 0.3 mm, change it in `params.py` and build again.
 
+`outline`, `antenna_margin` and `board_margin` are under `PANELS` in `params.py`, on the line of your screen.
+
 **Before you buy anything**
 
 | Name | We think | Measure |
 | --- | --- | --- |
 | `panel` | `"2.4"` | The part of the screen that lights up. 49 x 37 mm is `"2.4"`, 45 x 34 mm is `"2.2"` |
+| `outline` | 60.26 x 42.72 x 2.55; `"2.2"`: 55.3 x 40.1 x 2.5 | The screen's whole panel, not the board: along the board's length, across it, and its own thickness |
+| `antenna_margin` | 3.0; `"2.2"`: 3.7 | Along the board, from the edge of the lit picture to the panel's edge, at the antenna end. With the self-test on, stick a bit of tape on the glass up to where the picture ends, unplug, then measure |
+| `board_margin` | 0.0; `"2.2"`: 5.0 | Along the board, from that edge of the panel to the board's own edge at the antenna end. Plus if the board sticks out past the panel, minus if the panel sticks out past the board |
 | `header_base`, `plug_size` | 2.54; 30.2 x 6.1 x 10 | Is a 2 x 10 pin header fitted, pointing away from the screen? If it has no pins, or they point the other way, stop: the case has to change. The plug's height counts without its clip |
 | `socket_height` | 6 | The battery socket with its plug in, from the board. Also measure between its two pins, before you buy a battery: sources disagree on whether it's 1.25 or 2.0 mm. The case has room for either |
 | `battery` | 50 x 34 x 5 | The battery. At most 52 x 35 x 5: a longer or thicker one needs its real size here |
@@ -78,7 +83,7 @@ Everything else stays, and the tests cover it.
 
 | Try this | It's right if | If not |
 | --- | --- | --- |
-| Lay the board in the **board frame**, screen down, and look at the front | The whole picture shows, with an even black edge | `panel`; then `holes_long`, `board_length` and `holes_short` |
+| Lay the board in the **board frame**, screen down, and look at the front | The whole picture shows, with an even black edge | `panel`, `antenna_margin`, `board_margin` and `outline`; then `holes_long`, `board_length` and `holes_short` |
 | Screw it down with two **M2 x 5** screws, on the SD card's side | Both screws go in without bending the board. It can slide 0.5 mm each way | `holes_short`, `holes_long` |
 | | The board lies on its two posts, and the glass doesn't touch the frame | `screen_height` |
 | Plug in the USB cable you'll use | It goes all the way in | `usb_x`, or `usb_opening` if its plastic end is bigger than 12 x 8 mm. Or use a thinner cable |

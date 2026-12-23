@@ -40,6 +40,9 @@ are guesses until you've measured them. Where yours differs by more than 0.3 mm,
 | Name | We think (mm) | Yours |
 | --- | --- | --- |
 | `panel` | "2.4" (inches) | |
+| `outline`, the panel's (width x height x thickness) | 60.26 x 42.72 x 2.55 (2.2": 55.3 x 40.1 x 2.5) | |
+| `antenna_margin` (mark the picture's edge with tape in step 2) | 3.0 (2.2": 3.7) | |
+| `board_margin` | 0.0 (2.2": 5.0) | |
 | `board_length` | 65.9 | |
 | `board_width` | 40.8 | |
 | `board_thickness` | 1.6 | |
