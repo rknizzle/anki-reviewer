@@ -384,6 +384,8 @@ over-the-air updates.
 - A card is left out of a bundle, with a line in the server's log, if Anki can't render it, its front is blank or
   the browser can't draw it. If that leaves no cards, or the browser dies, the bundle fails, so the device keeps
   the one it has. A missing media file doesn't leave a card out: it shows as it does in Anki.
+- A picture loads whatever its file name, `%`, `#` and `?` included. If a name in a card is exactly a file's name,
+  that file is used. Otherwise it's read as Anki reads it, where `%20` means a space.
 - Pictures, styles and fonts that a card links to on the web are loaded, as in Anki. Nothing else is.
 - Every request without the right key is 401, even for an address that doesn't exist. A wrong method is
   `not_found`.

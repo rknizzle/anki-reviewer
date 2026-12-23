@@ -1,4 +1,5 @@
 import hashlib
+import html
 import io
 import threading
 import time
@@ -66,6 +67,72 @@ def test_a_card_can_only_load_files_inside_the_media_folder(anki, tmp_path):
     assert renderer._media_file("/ok.png") == (media / "ok.png").resolve()
     for path in ("/../secret", "/../../secret", f"/{tmp_path}/secret", "/link", "/", "/..", "/a\0b", "/nowhere"):
         assert renderer._media_file(path) is None
+
+
+def _red_picture(path, size=100):
+    path.parent.mkdir(exist_ok=True)
+    Image.new("RGB", (size, size), (255, 0, 0)).save(path, "PNG")
+
+
+def _red_pixels(image):
+    return sum(r > 200 and g < 60 and b < 60 for r, g, b in image.convert("RGB").getdata())
+
+
+def test_pictures_load_whatever_their_name(anki, device, caplog):
+    names = [
+        "two words.png",
+        "C# chord.png",
+        "50% off.png",
+        "50%25 off.png",
+        "100%.png",
+        "a%20b.png",
+        "why?.png",
+        "what? 1#2%3.png",
+        "caf\u00e9 \u65e5\u672c.png",
+        "this & that.png",
+        "it's.png",
+        "a+b=c;d:e.png",
+    ]
+    for name in names:
+        _red_picture(anki.folder / "collection.media" / name, 30)
+    tags = [f'<img src="{html.escape(name)}">' for name in names]
+    # Without quotes, with the name escaped already, and with a query.
+    tags += ["<img src=100%.png>", '<img src="C%23%20chord.png">', '<img src="two words.png?v=2">']
+    # All in one card, because each card takes the browser a second.
+    anki.add_review_card(front="".join(tags))
+
+    manifest = device.make_bundle()
+
+    assert [r.getMessage() for r in caplog.records if "media file" in r.getMessage()] == []
+    page = _pages(device, manifest, manifest["cards"][0], "front")[0]
+    # Compression blurs the edges a little. One picture missing would be 900 fewer.
+    assert abs(_red_pixels(page) - len(tags) * 30 * 30) < 600
+
+
+def test_web_addresses_in_cards_are_left_alone(anki):
+    addresses = [
+        "https://example.com/a%20b%23.png?x=50%25&amp;y=1#part",
+        "HTTP://example.com/a b.png",
+        "//example.com/a%20b.png?x=1",
+        "data:image/png;base64," + "AA+/" * 500 + "AA==",
+    ]
+    front = "".join(f'<img src="{address}">' for address in addresses)
+    card = anki.add_review_card(front=front)
+    with anki.open() as col:
+        shown = render.read_card(col, card)
+    assert front in shown.front and front in shown.back
+
+
+def test_escaped_names_cant_reach_outside_the_media_folder(anki, device):
+    outside = anki.folder / "secret#.png"
+    _red_picture(outside)
+    _red_picture(anki.folder / "collection.media" / "ok.png")
+    names = ["../secret#.png", "..%2Fsecret%23.png", "%2e%2e%2fsecret%23.png", "x/../../secret#.png", str(outside)]
+    anki.add_review_card(front="".join(f'<img src="{name}">' for name in names))
+
+    manifest = device.make_bundle()
+
+    assert _red_pixels(_pages(device, manifest, manifest["cards"][0], "front")[0]) == 0
 
 
 # Which cards

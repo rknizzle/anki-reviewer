@@ -2,10 +2,12 @@
 
 import io
 import logging
+import re
 from dataclasses import dataclass
+from html import unescape
 from pathlib import Path
-from typing import List, Optional
-from urllib.parse import unquote, urlsplit
+from typing import List, Match, Optional
+from urllib.parse import quote, unquote, urlsplit
 
 from anki.collection import Collection
 from PIL import Image
@@ -47,7 +49,33 @@ def read_card(col: Collection, card_id: int) -> CardHtml:
     if rendered.is_empty:
         raise CardError("its front is blank")
     output = col.get_card(card_id).render_output()
-    return CardHtml(card_id, _page_html(output.question_text, output.css), _page_html(output.answer_text, output.css))
+    front, back = _escape_media_names(col, output.question_text), _escape_media_names(col, output.answer_text)
+    return CardHtml(card_id, _page_html(front, output.css), _page_html(back, output.css))
+
+
+def _escape_media_names(col: Collection, text: str) -> str:
+    """Makes the media file names in a card's HTML work as addresses: `C# chord.png` has to be `C%23%20chord.png`."""
+    media = Path(col.media.dir())
+
+    def escape(match: Match) -> str:
+        name = unescape(match["fname"])
+        if not _is_file(media / name):
+            return match[0]
+        start, end = (at - match.start() for at in match.span("fname"))
+        return match[0][:start] + quote(name) + match[0][end:]
+
+    # Anki's own escaping leaves % and ? alone, since the name may be escaped already or be a web address. A name that
+    # is a file's exact name can't be either, so escape all of it first.
+    for pattern in col.media.html_media_regexps:
+        text = re.sub(pattern, escape, text)
+    return col.media.escape_media_filenames(text)
+
+
+def _is_file(path: Path) -> bool:
+    try:
+        return path.is_file()
+    except (OSError, ValueError):  # such as a data: address, which is too long for a file name
+        return False
 
 
 def _page_html(body: str, css: str) -> str:
