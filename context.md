@@ -1,3 +1,6 @@
+> **This is about the old version**, the Raspberry Pi "Anki Zero", now in `raspberry_pi_v1_archive/`. It's kept for its
+> notes. The handheld in this project is described in [README.md](README.md) and [docs/design.md](docs/design.md).
+
 Anki Zero Project Summary & Handover
 
 Project Overview
