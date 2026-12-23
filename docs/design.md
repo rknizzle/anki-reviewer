@@ -345,16 +345,23 @@ over-the-air updates.
 
 Check these on the real board. The case and firmware should leave room for each to be wrong.
 
-| What | Why it's unsure |
-| --- | --- |
-| Board size (66 x 43 x 12 mm), and where the holes, screen, USB, SD slot, buttons and header are | Not measured. The user has a T4 V1.3 but not to hand |
-| Screen size, 2.4" | LilyGO's drawing is `T4V1.3-2.4inch.dwg`, but the schematic names the panel `TM022HDH26`, which looks like a 2.2" part number |
-| Battery plug, 1.25 mm pitch | The schematic's connectors are labeled `PH-2-WO`, and PH is normally a 2.0 mm family. Measure the socket before buying |
-| Battery plug polarity | Sellers wire these both ways. Check against the board's marks with a multimeter |
-| PSRAM, 8 MB | The schematic's memory part is `PN18S32`, which may be 4 MB. The ESP32 maps only 4 MB directly either way, so don't rely on more |
-| How the board sits (USB on top, SD, plug and buttons left, antenna right) | Derived from LilyGO's pinout picture. Screen rotation depends on it |
-| Which button is the power button, and where it is | The schematic's `reset` switch is wired to both the IP5306's key input and the ESP32's reset |
-| The IP5306 answers over I2C, and how long it takes to switch off with `0x35` | Only some IP5306 chips have I2C. LilyGO's example comments call `0x37` the default next to the line that writes `0x35` |
-| Which end of the header is pin 1, and whether a header is fitted | Not on the schematic |
-| The board's own buttons | `T4_V13.h` and the schematic say 37, 38 and 39. The pin table in LilyGO's README disagrees; it's not used here |
-| Everything on real hardware, and the real AnkiWeb | Nothing here has been tried on either |
+Unplug USB and the battery before any continuity or resistance check. Don't plug a battery into the board until its
+polarity is checked. The self-test is the firmware's test page (hold page up while turning on).
+
+| What | Why it's unsure | How to check |
+| --- | --- | --- |
+| Board size (66 x 43 x 12 mm), and where the holes, screen, USB, SD slot, buttons and header are | Not measured. The user has a T4 V1.3 but not to hand | With everything unplugged, measure the size and each position from two edges with calipers |
+| Screen size, 2.4" | LilyGO's drawing is `T4V1.3-2.4inch.dwg`, but the schematic names the panel `TM022HDH26`, which looks like a 2.2" part number | On USB, show the self-test's colors and measure the lit area: about 49 x 37 mm is 2.4", 45 x 34 mm is 2.2" |
+| Battery plug, 1.25 mm pitch | The schematic's connectors are labeled `PH-2-WO`, and PH is normally a 2.0 mm family | With everything unplugged, measure between the centers of the socket's two pins with calipers, before buying |
+| Battery plug polarity | Sellers wire these both ways | With everything unplugged, find the socket contact that beeps to the USB socket's shell: that's minus. It must meet the battery's minus wire (meter on DC volts at the loose battery's plug; don't let the probes touch). Check the board's marks agree |
+| PSRAM, 8 MB | The schematic's memory part is `PN18S32`, which may be 4 MB. The ESP32 maps only 4 MB directly either way, so don't rely on more | Read the part number on the memory chip and look up its size |
+| How the board sits (USB on top, SD, plug and buttons left, antenna right) | Derived from LilyGO's pinout picture. Screen rotation depends on it | Hold it screen up, USB on top, and look. On USB, the self-test should be upright |
+| Which button is the power button, and where it is | The schematic's `reset` switch is wired to both the IP5306's key input and the ESP32's reset | On USB, press the board's buttons: the one that restarts the screen is it |
+| The IP5306 answers over I2C, and how long it takes to switch off with `0x35` | Only some IP5306 chips have I2C. LilyGO's example comments call `0x37` the default next to the line that writes `0x35` | On a checked battery, USB unplugged: a front button should wake it after 10 idle minutes (`0x37` works), and not after 65 (`0x35` works) |
+| Which end of the header is pin 1, and whether a header is fitted | Not on the schematic | Look for the header. With everything unplugged, pin 1's end is where the second pin of one row beeps to the USB socket's shell |
+| Button pins and wiring ([Buttons](#buttons)) | Not wired or tried yet | With everything unplugged, each front button's pin reads about 10k to GND, and beeps to 3V3 while pressed. Then each button shows in the self-test |
+| Page up's 4.7k pull-up on GPIO 39 | Read from the schematic only | With everything unplugged, measure from header pin 10 to 3V3: about 4.7k |
+| Battery voltage on GPIO 35, halved | Read from the schematic only | Measure the loose battery's voltage, plug it in (polarity checked), leave USB unplugged: the self-test should read about the same |
+| The board's own buttons | `T4_V13.h` and the schematic say 37, 38 and 39. The pin table in LilyGO's README disagrees; it's not used here | In the self-test, one of the three should show as page up (39), and the boot button as page down |
+| Everything else on real hardware | Nothing here has been tried on it | Run every part of the self-test: buttons, colors, SD, battery, Wi-Fi and the server's reply |
+| The real AnkiWeb | Sync has not been tried with it | Back up the collection, turn sync on, review one card, sync, and find that review on AnkiWeb |
