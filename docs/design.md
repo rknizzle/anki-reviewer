@@ -390,15 +390,24 @@ The server's own records are in `handheld.sqlite3`, next to the collection. Rows
 - **Reviewed elsewhere** means the card has a review in Anki's history that is newer than the bundle's record and
   isn't in the server's own records. Entries that aren't reviews don't count: a due date changed by hand, or an
   answer in a cramming deck that doesn't reschedule.
-- **Late answers.** Anki counts the next due date from the day the answer reaches it. If the card is now a review
-  card, the server sets its due date to count from the day it was answered instead, using Anki's own start of the
-  day. Two things stay slightly off: the interval itself can be a little long, because Anki works it out as if the
-  card had been answered today, and a card still in learning steps of a day or more is due that much later.
-- **FSRS.** An answer that arrives on the day it was given is scheduled exactly as Anki would: interval, due date,
-  stability, difficulty and history. **One that arrives on a later day isn't, and this is a known fault.** Anki takes
-  the days since the card's last review up to the upload, not up to the answer, so the stability and interval are too
-  high: a review card (10 day interval) rated Good and uploaded 3 days late got 54 days instead of 45, and a new card
-  rated Good twice got 24 instead of 4. `tests/test_fsrs.py` has both halves; the late one is marked as expected to fail.
+- **Late answers.** Anki only answers as of now: it counts the days since the card's last review, and the next due
+  date, from today. An answer given on an earlier day of Anki's (they start at 4 am, or as set in Anki) still has to
+  get the interval, due date, memory state and history that it would have got then, with FSRS and without. So the
+  server moves the card's last review and due date nearer by as much as the answer is late, lets Anki answer that, and
+  moves the new due date back.
+- **All or nothing.** Those steps, and the one under "Daily limits", are one SQLite transaction. If the server stops
+  anywhere in it, the collection is as it was, and the answer is applied when it's sent again. The moved dates are never
+  saved: Anki replaces both when it answers. An answer given today needs none of this and is one step of Anki's own.
+- **Where a late answer still differs from Anki:**
+  - A learning step that lasts past the end of the day is logged in days, not seconds. If a step only lasts past the end
+    of the day of the upload, it's logged as a day all the same. And the "previous interval" of an answer to a card in
+    learning is written as of the upload. This only changes how the history reads, not when the card comes back: it's
+    due by the upload either way.
+  - A card to repeat in a cramming deck that doesn't reschedule comes back a minute or so after the upload.
+  - If a deck buries related cards, they're buried on the day of the upload.
+- **Fuzz.** Anki varies each interval a little, and the server gives the same variation. But while you review in Anki
+  itself, it also picks the quieter days within that range. The server doesn't, for any answer, so an interval can be a
+  few days from the one Anki shows.
 - **Daily limits.** Anki counts every answer against today's new and review limits, whenever it was given. If it was
   given on an earlier day, the server takes back what it added, for the deck and its parents, so a late upload
   doesn't use up today's cards. Answers given today still count.
@@ -541,12 +550,11 @@ over-the-air updates.
 
 - The rules under [Applying reviews](#applying-reviews), including that hand-changed due dates and cramming answers
   don't count as reviews done elsewhere: skipping loses the device's answer for good.
-- Late learning cards keep Anki's own due date. Only review cards are corrected.
+- Late learning cards kept Anki's own due date, and only review cards were corrected. ANKI-9 changed that: every late
+  answer is now scheduled as of the day it was given.
 - Answers from an earlier day don't count against today's limits. The server measures what each one added to its
   deck's counts and takes back exactly that. For a card in a filtered deck, that's the filtered deck.
-- If the server stops between Anki's write and that correction, the answer stays in today's counts until the day
-  ends, so there may be a card fewer that day. The review itself still counts once. Closing that gap would take
-  another state in the server's records, which isn't worth it.
+- That correction is in the same transaction as the late answer (since ANKI-9), so a stop can't come between them.
 - `POST /api/v1/bundles` opens the collection briefly, to answer `collection_busy` at once. The cards are chosen
   afterwards in the background, so a bundle can still fail with `collection_busy`.
 - A card is left out of a bundle, with a line in the server's log, if Anki can't render it, its front is blank or
@@ -680,8 +688,14 @@ over-the-air updates.
   GPIO 39 buttons check the result.
 - On the handheld, the real server's key and the real cards come before the first real review, and answers from another
   collection are sent to its own server first ([ankiweb.md](ankiweb.md#turning-it-on)).
-- With FSRS, a late upload is scheduled wrongly ([Applying reviews](#applying-reviews)). This ticket found it and only
-  records it: the guides say to sync the same day.
+- Late answers were scheduled as if given at the upload: with FSRS, 3 days late, a card due after 48 days got 55. Now
+  the card's past is moved nearer, inside one transaction with the answer ([Applying reviews](#applying-reviews)). Reading
+  the next states from a moved card and undoing the move, then answering the real one, was the other idea. It logs an
+  answer given early in a filtered deck as a normal review, because Anki takes that from the card it answers.
+- `tests/test_scheduling.py` compares late answers with Anki answering a copy whose whole past is moved. That stand-in was
+  itself checked once, outside the repo: Anki 25.09.5 with its clock set to each answer's moment, against the server, on
+  5,600 random cards and uploads, around both clock changes, in four time zones. It found only the differences listed
+  there, and one stability that was off by 0.0001 from rounding.
 - The tests in `tests/test_docs.py` hold the drawing, the pin tables, the shopping list and the list of sizes to measure to
   the code.
 - The first run is on a clone of the project, which has no `db/`, rather than on another `collection_dir` in the real
@@ -728,5 +742,5 @@ polarity is checked. The self-test is the firmware's test page (hold page up whi
 | Everything else on real hardware | Nothing here has been tried on it | Run every part of the self-test: buttons, colors, SD, battery, Wi-Fi and the server's reply |
 | A large collection, and a long first sync of its media | Only tried with a few cards | After turning sync on, time the first `sync` and the first download to the handheld |
 | Cards from the image occlusion add-on | Tested with a copy made by hand, never with a real one | Look at some on the handheld: the front must not show the answer |
-| FSRS on your own collection | Tried on made-up cards, on one computer | [ankiweb.md](ankiweb.md#if-you-use-fsrs) |
+| Scheduling on your own collection, above all with FSRS | Compared with Anki on made-up cards, on one computer | [ankiweb.md](ankiweb.md#if-you-use-fsrs) |
 | The real AnkiWeb | Sync has not been tried with it | Follow [ankiweb.md](ankiweb.md): back up the collection, turn sync on, review one card, sync, and find that review on the phone |

@@ -11,9 +11,9 @@ from typing import List, Optional, Tuple
 
 from anki.cards import Card
 from anki.collection import Collection
-from anki.consts import CARD_TYPE_REV, QUEUE_TYPE_REV, QUEUE_TYPE_SUSPENDED
+from anki.consts import CARD_TYPE_REV, QUEUE_TYPE_SUSPENDED
 from anki.errors import NotFoundError
-from anki.scheduler.v3 import CardAnswer
+from anki.scheduler.v3 import CardAnswer, SchedulingState
 from anki.scheduler_pb2 import CountsForDeckTodayResponse
 
 from server.ankiweb import AnkiWeb
@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 MAX_REVIEWS = 200
 _MAX_INT64 = 2**63 - 1
 _MAX_UINT32 = 2**32 - 1
+_DAY_S = 86400
 _RATINGS = {1: CardAnswer.AGAIN, 2: CardAnswer.HARD, 3: CardAnswer.GOOD, 4: CardAnswer.EASY}
 
 
@@ -160,13 +161,9 @@ def _apply_once(col: Collection, ledger: Ledger, device_id: str, review: Review)
         )
         record = ledger.review(review.review_id)
     else:
-        # The server stopped partway through this review last time. Did Anki get it?
+        # The server stopped partway through this review last time. Did Anki get it? If so, it got all of it.
         revlog_id = _find_in_revlog(col, ledger, record)
         if revlog_id is not None:
-            # If anyone has touched the card since, its due date is no longer ours to correct.
-            newer = col.db.list("select id from revlog where cid = ? and id > ?", review.card_id, revlog_id)
-            if not ledger.not_owned(review.card_id, newer):
-                _count_due_from_answer(col, record, revlog_id)
             ledger.finish(review.review_id, APPLIED, None, revlog_id)
             return APPLIED, None
 
@@ -191,10 +188,7 @@ def _apply(
         return SKIPPED, "reviewed_elsewhere", None
     if card.queue == QUEUE_TYPE_SUSPENDED:
         return SKIPPED, "suspended", None
-    revlog_id = _answer(col, card, record)
-    if revlog_id is not None:
-        _count_due_from_answer(col, record, revlog_id)
-    return APPLIED, None, revlog_id
+    return APPLIED, None, _answer(col, card, record)
 
 
 def _reviewed_elsewhere(col: Collection, ledger: Ledger, card_id: int, last_revlog_id: int) -> bool:
@@ -210,29 +204,132 @@ def _reviewed_elsewhere(col: Collection, ledger: Ledger, card_id: int, last_revl
 
 def _answer(col: Collection, card: Card, record: sqlite3.Row) -> Optional[int]:
     """Answers the card and returns the id of the revlog row Anki added."""
+    late = _lateness(col, record["answered_at_ms"])
+    if late.days <= 0:
+        return _submit(col, card, record)
+    # All of it or none of it: if the server stops anywhere in here, SQLite drops the whole transaction.
+    revlog_ids = []
+    col.db.transact(lambda: revlog_ids.append(_answer_late(col, card, record, late)))
+    return revlog_ids[0]
+
+
+def _submit(col: Collection, card: Card, record: sqlite3.Row, late: Optional["_Lateness"] = None) -> Optional[int]:
     card.start_timer()  # build_answer() needs it. The real time is set below.
     answer = col.sched.build_answer(
         card=card, states=col._backend.get_scheduling_states(card.id), rating=_RATINGS[record["rating"]]
     )
     answer.answered_at_millis = record["answered_at_ms"]
     answer.milliseconds_taken = min(record["time_taken_ms"], _MAX_UINT32)
-    # The deck the card is in now. For a card in a filtered deck, that's the one Anki counts, and answering moves it.
-    deck_id = card.did
-    studied = col._backend.counts_for_deck_today(deck_id)
+    if late:
+        _keep_step_past_the_days_end(col, answer.new_state, late)
     before = set(col.db.list("select id from revlog where cid = ?", card.id))
     col.sched.answer_card(answer)
-    if _days_late(col, record) > 0:
-        _uncount_today(col, deck_id, studied)
     added = set(col.db.list("select id from revlog where cid = ?", card.id)) - before
     return max(added) if added else None
 
 
-def _uncount_today(col: Collection, deck_id: int, before: CountsForDeckTodayResponse) -> None:
-    """Takes back what an answer from an earlier day just added to today's counts, so that it doesn't use up limits.
+# Answers from an earlier day
+#
+# Anki only answers as of now: it takes the days since the last review, and the next due date, from today. So the card's
+# past is brought nearer by as much as the answer is late, Anki answers that, and the new due date is moved back. Only
+# call these in a transaction, because in between the card has dates that were never true.
 
-    If the server stops before this, the answer stays counted until the day ends. That only means fewer cards today,
-    so it isn't worth a record of its own.
+
+@dataclass(frozen=True)
+class _Lateness:
+    days: int  # how many of Anki's days ago the answer was given
+    seconds: int  # from the end of that day to the end of today. Not a whole number of days if the clocks changed
+    day_left: int  # seconds from the answer to the end of its day
+
+
+def _lateness(col: Collection, answered_at_ms: int) -> _Lateness:
+    day_end = _day_end(answered_at_ms, col.get_preferences().scheduling.rollover)
+    seconds = col.sched.day_cutoff - day_end
+    return _Lateness(round(seconds / _DAY_S), seconds, day_end - answered_at_ms // 1000)
+
+
+def _day_end(at_ms: int, rollover: int) -> int:
+    """When the Anki day that holds this moment ends, in seconds, as Anki worked it out at that moment."""
+    # astimezone() keeps that moment's offset from UTC, as Anki does, even if the clocks change before the day ends.
+    at = datetime.datetime.fromtimestamp(at_ms / 1000).astimezone()
+    end = at.replace(hour=rollover, minute=0, second=0, microsecond=0)
+    return int((end if end > at else end + datetime.timedelta(days=1)).timestamp())
+
+
+def _answer_late(col: Collection, card: Card, record: sqlite3.Row, late: _Lateness) -> Optional[int]:
+    # The deck the card is in now. For a card in a filtered deck, that's the one Anki counts, and answering moves it.
+    deck_id = card.did
+    studied = col._backend.counts_for_deck_today(deck_id)
+    deck = col.decks.get_legacy(deck_id)
+    if deck and deck["dyn"] and not deck["resched"]:
+        # A cramming deck doesn't use the card's dates, and gives them back as they were.
+        revlog_id = _submit(col, card, record, late)
+    else:
+        _bring_past_nearer(col, card, late)
+        revlog_id = _submit(col, card, record, late)
+        _count_due_from_answer(col, card.id, record, late)
+    _uncount_today(col, deck_id, studied)
+    return revlog_id
+
+
+def _bring_past_nearer(col: Collection, card: Card, late: _Lateness) -> None:
+    """Changes only what Anki reads to answer the card and then replaces: its last review's time and its due date."""
+    if card.last_review_time is None:
+        # Older versions of Anki didn't save it. This is how Anki finds it then.
+        card.last_review_time = col.db.scalar(
+            "select id / 1000 from revlog where cid = ? and ease between 1 and 4 and not (type = 3 and factor = 0)"
+            " order by id desc limit 1",
+            card.id,
+        )
+    if card.last_review_time is not None:
+        card.last_review_time += late.seconds
+    # A new card's due is its place in the queue, and Anki doesn't use that of a card in learning.
+    if card.type == CARD_TYPE_REV:
+        if card.odid:  # it's in a filtered deck. Anki reads the original due date, or the other if that's 0
+            card.odue = card.due = (card.odue or card.due) + late.days
+        else:
+            card.due += late.days
+    col.update_card(card, skip_undo_entry=True)
+
+
+def _keep_step_past_the_days_end(col: Collection, state: SchedulingState, late: _Lateness) -> None:
+    """Anki turns a learning step that lasts past the end of the day into days. Make it do so if it would have then.
+
+    The other way round isn't possible: a step that only lasts past the end of today becomes days all the same.
     """
+    step = _learning_step(state)
+    if step is None or step.scheduled_secs < late.day_left:
+        return
+    days = (step.scheduled_secs - late.day_left) // _DAY_S + 1
+    step.scheduled_secs = col.sched.day_cutoff - _now_ms() // 1000 + (days - 1) * _DAY_S
+
+
+def _learning_step(state: SchedulingState):
+    if state.WhichOneof("kind") == "filtered":
+        if state.filtered.WhichOneof("kind") == "preview":
+            return None
+        normal = state.filtered.rescheduling.original_state
+    else:
+        normal = state.normal
+    kind = normal.WhichOneof("kind")
+    return {"learning": normal.learning, "relearning": normal.relearning.learning}.get(kind)
+
+
+def _count_due_from_answer(col: Collection, card_id: int, record: sqlite3.Row, late: _Lateness) -> None:
+    card = col.get_card(card_id)
+    # As in Anki, a due this large is a time in seconds, for a learning step within the day. Otherwise it's a day.
+    if card.due > 1_000_000_000:
+        card.due -= card.mod - record["answered_at_ms"] // 1000  # Anki changed the card just now
+    else:
+        card.due -= late.days
+    if card.odid:  # it's still in a filtered deck
+        card.odue = card.due
+    # Without an undo entry, which also clears the others: undoing the answer would bring the made-up dates back.
+    col.update_card(card, skip_undo_entry=True)
+
+
+def _uncount_today(col: Collection, deck_id: int, before: CountsForDeckTodayResponse) -> None:
+    """Takes back what an answer from an earlier day just added to today's counts, so that it doesn't use up limits."""
     after = col._backend.counts_for_deck_today(deck_id)
     new, reviews = after.new - before.new, after.review - before.review
     if new or reviews:
@@ -252,41 +349,6 @@ def _find_in_revlog(col: Collection, ledger: Ledger, record: sqlite3.Row) -> Opt
     )
     unowned = ledger.not_owned(record["card_id"], found)
     return unowned[0] if unowned else None
-
-
-def _count_due_from_answer(col: Collection, record: sqlite3.Row, revlog_id: int) -> None:
-    """Anki counts the next due date from today. Count it from the day the card was answered instead.
-
-    This sets the due date rather than moving it, so doing it again after a crash changes nothing.
-    """
-    days_late = _days_late(col, record)
-    if days_late <= 0:
-        return
-    try:
-        card = col.get_card(record["card_id"])
-    except NotFoundError:
-        return
-    if card.type != CARD_TYPE_REV or card.queue != QUEUE_TYPE_REV:
-        return
-    # They differ after an answer that didn't reschedule the card, in a cramming deck.
-    if card.ivl != col.db.scalar("select ivl from revlog where id = ?", revlog_id):
-        return
-    due = col.sched.today - days_late + card.ivl
-    if card.due != due:
-        card.due = due
-        col.update_card(card)
-
-
-def _days_late(col: Collection, record: sqlite3.Row) -> int:
-    """How many of Anki's days ago the card was answered."""
-    return (_anki_date(col, _now_ms()) - _anki_date(col, record["answered_at_ms"])).days
-
-
-def _anki_date(col: Collection, at_ms: int) -> datetime.date:
-    """The date of Anki's day, which starts at the collection's rollover hour instead of midnight."""
-    local = datetime.datetime.fromtimestamp(at_ms / 1000)
-    rollover = col.get_preferences().scheduling.rollover
-    return local.date() - datetime.timedelta(days=1 if local.hour < rollover else 0)
 
 
 def _now_ms() -> int:

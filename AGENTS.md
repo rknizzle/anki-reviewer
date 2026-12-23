@@ -135,6 +135,10 @@ runs it against the real server.
 `test_pins.cpp` checks `src/pins.h` against the ESP32's rules. What's in `firmware/src` can't be tested here, so keep it
 small, and put any decision in `lib/core`.
 
+`tests/test_scheduling.py` compares the server's answers with Anki's own scheduler, the same day and late. A change to how
+`server/reviews.py` answers needs its new cases there, and `test_a_server_killed_at_any_point...` in `tests/test_reviews.py`
+must still find every card untouched or right.
+
 `tests/test_docs.py` fails if the pin tables or `docs/wiring.svg` differ from `pins.h`, if the shopping list lacks a part
 of `BOUGHT`, if the build guide and the pages it links to don't name every size marked `unconfirmed`, or if a link between
 the documents is broken.

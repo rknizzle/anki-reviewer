@@ -1,4 +1,3 @@
-import datetime
 import json
 import signal
 import subprocess
@@ -8,9 +7,11 @@ import uuid
 from pathlib import Path
 
 import pytest
-from conftest import DAY_MS, now_ms, review
+from conftest import DAY_MS, KEY, Device, _Opened, now_ms, review
 
 from server import reviews as reviews_module
+from server.app import create_app
+from server.config import Config
 from server.ledger import Ledger
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -77,8 +78,8 @@ def test_the_same_upload_at_the_same_moment_counts_once(anki, device, record_bun
 # Stopping between Anki's write and the ledger's
 
 
-@pytest.mark.parametrize("killed_in", ["finish", "_count_due_from_answer"])
-def test_a_server_killed_after_ankis_write_counts_once(anki, device, record_bundle, ledger_rows, killed_in):
+@pytest.mark.parametrize("killed_in, in_anki", [("finish", [1, 1, 0]), ("_count_due_from_answer", [1, 0, 0])])
+def test_a_server_killed_after_ankis_write_counts_once(anki, device, record_bundle, ledger_rows, killed_in, in_anki):
     """A real process, killed without warning, on an upload that is also 3 days late."""
     cards = [anki.add_review_card(front=str(i)) for i in range(3)]
     record_bundle(cards, days_ago=4)
@@ -106,7 +107,7 @@ reviews.apply_upload(folder, reviews.parse_upload(body), AnkiWeb(Config("key", f
     done = subprocess.run([sys.executable, "-W", "ignore", "-c", script, str(anki.folder), body], cwd=ROOT)
     assert done.returncode == -signal.SIGKILL
     assert [row["state"] for row in ledger_rows()] == ["applied", "pending"]
-    assert [len(anki.revlog(card)) for card in cards] == [1, 1, 0]
+    assert [len(anki.revlog(card)) for card in cards] == in_anki
 
     assert device.upload(*answers) == [("duplicate", None), ("applied", None), ("applied", None)]
     assert [len(anki.revlog(card)) for card in cards] == [1, 1, 1]
@@ -115,6 +116,84 @@ reviews.apply_upload(folder, reviews.parse_upload(body), AnkiWeb(Config("key", f
     for card in cards:
         assert anki.card(card).due == anki.today() - 3 + anki.card(card).ivl
     assert device.upload(*answers) == [("duplicate", None)] * 3
+
+
+@pytest.mark.parametrize("fsrs", [True, False], ids=["FSRS", "SM-2"])
+def test_a_server_killed_at_any_point_of_a_late_answer_never_leaves_a_moved_card(anki, record_bundle, tmp_path, fsrs):
+    """A process killed before each of its calls to Anki in turn, on a card in a filtered deck answered 3 days late."""
+    card = anki.add_review_card()
+    with anki.open() as col:
+        col.set_config("fsrs", fsrs)
+        due_4_days_ago = col.get_card(card)
+        due_4_days_ago.due -= 4
+        due_4_days_ago.last_review_time = now_ms() // 1000 - 14 * 86400
+        col.update_card(due_4_days_ago)
+        deck = col.sched.get_or_create_filtered_deck(0)
+        deck.config.search_terms[0].search = f"cid:{card}"
+        col.sched.add_or_update_filtered_deck(deck)
+    record_bundle([card], days_ago=4)
+    body = {"device_id": "t4-1", "reviews": [review(card, answered_at_ms=now_ms() - 3 * DAY_MS)]}
+    copies = tmp_path / "copies"
+    copies.mkdir()
+    script = """
+import itertools, json, os, shutil, signal, sys
+from pathlib import Path
+from server import reviews
+from server.ankiweb import AnkiWeb
+from server.config import Config
+from anki._backend import RustBackend
+folder, copies, upload = Path(sys.argv[1]), Path(sys.argv[2]), reviews.parse_upload(json.loads(sys.argv[3]))
+names = ("_run_command", "_db_command")  # every way into Anki: its own calls, and SQL with begin and commit
+real = {name: getattr(RustBackend, name) for name in names}
+for last_call in itertools.count():
+    copy = copies / str(last_call)
+    shutil.copytree(folder, copy)
+    child = os.fork()
+    if child == 0:
+        calls = itertools.count()
+        def die_in_time(call):
+            def checked(*args):
+                if next(calls) == last_call:
+                    os.kill(os.getpid(), signal.SIGKILL)
+                return call(*args)
+            return checked
+        for name in names:
+            setattr(RustBackend, name, die_in_time(real[name]))
+        reviews.apply_upload(copy, upload, AnkiWeb(Config("key", copy, copy)))
+        os._exit(0)
+    _, status = os.waitpid(child, 0)
+    if not os.WIFSIGNALED(status):
+        sys.exit(status)
+"""
+    command = [sys.executable, "-W", "ignore", "-c", script, str(anki.folder), str(copies), json.dumps(body)]
+    subprocess.run(command, cwd=ROOT, check=True)
+
+    def everything(folder):
+        """The card and its history, in full except for when the card was changed."""
+        with _Opened(str(folder / "collection.anki2")) as col:
+            row = col.db.first("select * from cards where id = ?", card)
+            changed, columns = row[4], row[:4] + row[5:]
+            return (columns, col.db.all("select * from revlog")), changed
+
+    # The last copy is the one where nothing went wrong.
+    *killed, whole = sorted(copies.iterdir(), key=lambda copy: int(copy.name))
+    before, changed = everything(anki.folder)
+    after, _ = everything(whole)
+    assert (len(before[1]), len(after[1])) == (0, 1)
+
+    found = []
+    for copy in killed:
+        state, now_changed = everything(copy)
+        assert state in (before, after), f"killed before call {copy.name}"
+        assert state == after or now_changed == changed
+        found.append(state == after)
+        # Sent again, it's there once, and right.
+        with_a_new_server = Device(create_app(Config(KEY, copy, tmp_path / "cache")).test_client())
+        reply = with_a_new_server.post("/api/v1/reviews", body)
+        assert reply.json["results"][0]["status"] in ("applied", "duplicate")
+        assert everything(copy)[0] == after
+    # It went from one to the other once, somewhere on the way.
+    assert found == sorted(found) and set(found) == {True, False} and len(found) > 20
 
 
 def _fail_once(monkeypatch, owner, name):
@@ -172,7 +251,7 @@ def test_recovery_leaves_a_due_date_the_user_changed_since(anki, device, record_
     card = anki.add_review_card()
     record_bundle([card], days_ago=4)
     answer = review(card, answered_at_ms=now_ms() - 3 * DAY_MS)
-    _fail_once(monkeypatch, reviews_module, "_count_due_from_answer")
+    _fail_once(monkeypatch, Ledger, "finish")
     assert device.post("/api/v1/reviews", {"device_id": "t4-1", "reviews": [answer]}).status_code == 500
     with anki.open() as col:
         col.sched.set_due_date([card], "50")
@@ -330,30 +409,18 @@ def test_a_late_answer_in_a_filtered_deck_comes_off_that_decks_counts(anki, devi
     assert _studied_today(anki, "A", "Filtered") == [(0, 1), (0, 0)]
 
 
-def test_a_crash_before_the_counts_are_corrected_still_counts_the_answer_once(
-    anki, device, record_bundle, monkeypatch
-):
+def test_a_crash_before_the_counts_are_corrected_undoes_the_answer_too(anki, device, record_bundle, monkeypatch):
     card = anki.add_review_card("A")
     record_bundle([card], days_ago=4)
     answer = review(card, answered_at_ms=now_ms() - 3 * DAY_MS)
     _fail_once(monkeypatch, reviews_module, "_uncount_today")
     assert device.post("/api/v1/reviews", {"device_id": "t4-1", "reviews": [answer]}).status_code == 500
+    assert anki.revlog(card) == [] and _studied_today(anki, "A") == [(0, 0)]
 
     assert device.upload(answer) == [("applied", None)]
     assert len(anki.revlog(card)) == 1
     assert anki.card(card).due == anki.today() - 3 + anki.card(card).ivl
-    # Off by one until tomorrow, on the side of fewer cards.
-    assert _studied_today(anki, "A") == [(0, 1)]
-
-
-def test_ankis_day_starts_at_the_rollover_hour(anki):
-    def at(day, hour, minute):
-        return int(datetime.datetime(2026, 6, day, hour, minute).timestamp() * 1000)
-
-    with anki.open() as col:
-        assert col.get_preferences().scheduling.rollover == 4
-        assert reviews_module._anki_date(col, at(10, 3, 59)) == datetime.date(2026, 6, 9)
-        assert reviews_module._anki_date(col, at(10, 4, 0)) == datetime.date(2026, 6, 10)
+    assert _studied_today(anki, "A") == [(0, 0)]
 
 
 @pytest.mark.parametrize("sent, expected", [("future", "now"), ("before the bundle", "made"), ("1970", "made")])
