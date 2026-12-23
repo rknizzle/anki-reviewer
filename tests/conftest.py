@@ -1,6 +1,7 @@
 """Everything here uses throwaway collections in temporary folders."""
 
 import os
+import shutil
 import time
 import uuid
 
@@ -40,6 +41,13 @@ class Anki:
 
     def open(self):
         return _Opened(str(self.folder / "collection.anki2"))
+
+    def copy(self, folder):
+        """The same collection again, in another folder."""
+        shutil.copytree(self.folder, folder)
+        twin = object.__new__(Anki)
+        twin.folder = folder
+        return twin
 
     def add_review_card(self, deck="Default", front="Question", ivl=10):
         with self.open() as col:

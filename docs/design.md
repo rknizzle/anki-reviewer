@@ -394,6 +394,11 @@ The server's own records are in `handheld.sqlite3`, next to the collection. Rows
   card, the server sets its due date to count from the day it was answered instead, using Anki's own start of the
   day. Two things stay slightly off: the interval itself can be a little long, because Anki works it out as if the
   card had been answered today, and a card still in learning steps of a day or more is due that much later.
+- **FSRS.** An answer that arrives on the day it was given is scheduled exactly as Anki would: interval, due date,
+  stability, difficulty and history. **One that arrives on a later day isn't, and this is a known fault.** Anki takes
+  the days since the card's last review up to the upload, not up to the answer, so the stability and interval are too
+  high: a review card (10 day interval) rated Good and uploaded 3 days late got 54 days instead of 45, and a new card
+  rated Good twice got 24 instead of 4. `tests/test_fsrs.py` has both halves; the late one is marked as expected to fail.
 - **Daily limits.** Anki counts every answer against today's new and review limits, whenever it was given. If it was
   given on an earlier day, the server takes back what it added, for the deck and its parents, so a late upload
   doesn't use up today's cards. Answers given today still count.
@@ -673,6 +678,10 @@ over-the-air updates.
   end is known, and the plug goes on either way round, so it gives the ribbon's wire numbers for all four cases. Which
   three wires are ground tells them apart, before any wire is cut; any of the four will do. The board's own boot and
   GPIO 39 buttons check the result.
+- On the handheld, the real server's key and the real cards come before the first real review, and answers from another
+  collection are sent to its own server first ([ankiweb.md](ankiweb.md#turning-it-on)).
+- With FSRS, a late upload is scheduled wrongly ([Applying reviews](#applying-reviews)). This ticket found it and only
+  records it: the guides say to sync the same day.
 - The tests in `tests/test_docs.py` hold the drawing, the pin tables, the shopping list and the list of sizes to measure to
   the code.
 - The first run is on a clone of the project, which has no `db/`, rather than on another `collection_dir` in the real
@@ -717,4 +726,7 @@ polarity is checked. The self-test is the firmware's test page (hold page up whi
 | Battery voltage on GPIO 35, halved | Read from the schematic only | Measure the loose battery's voltage, plug it in (polarity checked), leave USB unplugged: the self-test should read about the same |
 | The board's own buttons | `T4_V13.h` and the schematic say 37, 38 and 39. The pin table in LilyGO's README disagrees; it's not used here | In the self-test, one of the three should show as page up (39), and the boot button as page down |
 | Everything else on real hardware | Nothing here has been tried on it | Run every part of the self-test: buttons, colors, SD, battery, Wi-Fi and the server's reply |
+| A large collection, and a long first sync of its media | Only tried with a few cards | After turning sync on, time the first `sync` and the first download to the handheld |
+| Cards from the image occlusion add-on | Tested with a copy made by hand, never with a real one | Look at some on the handheld: the front must not show the answer |
+| FSRS on your own collection | Tried on made-up cards, on one computer | [ankiweb.md](ankiweb.md#if-you-use-fsrs) |
 | The real AnkiWeb | Sync has not been tried with it | Follow [ankiweb.md](ankiweb.md): back up the collection, turn sync on, review one card, sync, and find that review on the phone |

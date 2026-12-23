@@ -306,4 +306,8 @@ Things only real hardware can answer. The full list, with why each is unsure and
 | Small text on your real image occlusion cards | After step 8, review some, and see whether the labels can be read. Page down scrolls long cards |
 | Wi-Fi with the case closed | Sync where you'll use it |
 | Least free memory | After a sync with a full day's cards, read the [serial log](../firmware/README.md#the-serial-log) and note "Least memory free" |
+| A large collection | After step 8, note how long the first sync takes, and the first download to the handheld, and that both finish |
+| A long first sync of pictures and sounds | Let `sync` or `first-download` run to the end: it exits with an error if media is missing. Cards drawn before their pictures arrive show without them |
+| A card from the image occlusion add-on | Only a copy made by hand has been tried. Look at some on the handheld: the front must hide the answer, and the text must be readable |
+| FSRS, if you use it | [Sync the day you review, and compare one card](ankiweb.md#if-you-use-fsrs): a late upload gets too long an interval |
 | The real AnkiWeb | Step 8 |
