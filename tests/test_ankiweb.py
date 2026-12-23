@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -791,3 +792,74 @@ def test_a_first_download_that_breaks_can_be_tried_again(anki, phone, card, comm
     assert command("first-download")[0] == 1
     monkeypatch.setattr(Collection, "full_upload_or_download", real)
     assert command("first-download") == (0, "Downloaded 1 cards.")
+
+
+def _not_a_database(path):
+    path.write_bytes(b"not a database " * 500)
+
+
+def _cut_short(path):
+    path.write_bytes(path.read_bytes()[: path.stat().st_size // 2])
+
+
+def _from_a_newer_anki(path):
+    db = sqlite3.connect(str(path))
+    db.execute("update col set ver = 99")
+    db.commit()
+    db.close()
+
+
+@pytest.mark.parametrize("name", ["status", "sync", "first-download"])
+@pytest.mark.parametrize("damage", [_not_a_database, _cut_short, _from_a_newer_anki])
+def test_commands_fail_plainly_and_change_nothing_if_the_collection_cant_be_opened(
+    anki, phone, card, command, sync_server, tmp_path, caplog, name, damage
+):
+    path = anki.folder / "collection.anki2"
+    damage(path)
+    before, there = path.read_bytes(), on_server(tmp_path, sync_server)
+    code, output = command(name)
+    assert code == 1
+    assert output.startswith("The server can't use its Anki collection.") and "\n" not in output
+    assert path.read_bytes() == before
+    assert on_server(tmp_path, sync_server) == there
+    assert not (anki.folder / BACKUPS).exists()
+    for private in (USERNAME, PASSWORD, str(tmp_path)):
+        assert private not in output + caplog.text
+
+
+class PanicException(BaseException):
+    """Like the one from Anki's Rust code."""
+
+
+@pytest.mark.parametrize("name", ["status", "sync", "first-download"])
+@pytest.mark.parametrize("error", [RuntimeError, PanicException])
+def test_commands_fail_plainly_whatever_goes_wrong(anki, phone, command, caplog, monkeypatch, name, error):
+    def broken(_ankiweb):
+        raise error(f"no luck for {USERNAME}")
+
+    monkeypatch.setitem(ankiweb_module.COMMANDS, name, broken)
+    code, output = command(name)
+    assert code == 1
+    assert output.startswith("Something went wrong") and "\n" not in output
+    assert "no luck for <private>" in caplog.text and USERNAME not in caplog.text
+
+
+def test_commands_fail_if_only_the_media_files_didnt_sync(anki, phone, card, command, monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("no luck")
+
+    monkeypatch.setattr(RustBackend, "sync_media", broken)
+    code, output = command("sync")
+    assert code == 1 and "pictures and sounds aren't" in output and "Synced." not in output
+    _delete_collection(anki)
+    code, output = command("first-download")
+    assert code == 1 and "pictures and sounds aren't" in output and "Downloaded" not in output
+    assert anki.card(card).id == card
+
+
+def test_commands_fail_plainly_if_the_settings_cant_be_read(tmp_path, capsys):
+    (tmp_path / "server_config.json").mkdir()
+    for name in ("status", "sync", "first-download"):
+        assert main([name], tmp_path) == 1
+        output = capsys.readouterr()
+        assert output.err == "Can't read or save server_config.json: Is a directory.\n" and not output.out

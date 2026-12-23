@@ -60,13 +60,15 @@ It refuses if the collection has any cards.
 ## If something is wrong
 
 `GET /api/v1/status` and the commands say what the problem is. Until it's fixed, uploads are refused and **the handheld
-keeps its reviews**. You can still download cards and review.
+keeps its reviews**. You can still download cards and review. A command only exits with 0 if everything worked, pictures
+and sounds included.
 
 | Message | What to do |
 | --- | --- |
 | Couldn't reach AnkiWeb | Check the internet connection and try again. If it goes on, delete `ankiweb_login.json` |
 | Refused the user name or password | Correct `anki_credentials.json` |
 | Couldn't back up its collection | The server's log says why. The disk may be full |
+| Can't use its Anki collection | If a newer version of Anki has opened it, the server's own `anki` package has to be updated. If it's damaged, put back a copy: see "Backups" below |
 | Can't be merged | See the next section |
 | AnkiWeb has no cards | Check that `anki_credentials.json` has the right account. If it does, and the server's cards are the ones you want, see "Keep the server's" below |
 | The server's collection has no cards | Stop the server and run `first-download` |

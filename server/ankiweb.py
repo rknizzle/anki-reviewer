@@ -22,11 +22,11 @@ from typing import Callable, Iterator, List, Optional, Set, Tuple, TypeVar
 
 from anki._backend import RustBackend
 from anki.collection import Collection
-from anki.errors import NetworkError, SyncError, SyncErrorKind
+from anki.errors import DBError, NetworkError, SyncError, SyncErrorKind
 from anki.sync_pb2 import SyncAuth, SyncCollectionResponse, SyncStatusResponse
 
 from server.collection import is_panic, media_dir, open_collection
-from server.config import Config, ConfigError, load_config, save_private
+from server.config import CONFIG_NAME, Config, ConfigError, load_config, save_private
 from server.errors import NeedsAttention, ServerError, SyncFailed
 
 log = logging.getLogger("server.ankiweb")  # not __name__, which is __main__ when run as a command
@@ -258,6 +258,11 @@ class AnkiWeb:
             return SyncFailed("The server couldn't reach AnkiWeb. Try again later.")
         if isinstance(error, SyncError) and error.kind is SyncErrorKind.AUTH:
             return SyncFailed("AnkiWeb refused the user name or password. Check anki_credentials.json.")
+        if isinstance(error, DBError):
+            return SyncFailed(
+                "The server can't use its Anki collection. It may be damaged, or a newer version of Anki may have "
+                "changed it. The server's log says why."
+            )
         return SyncFailed("The sync with AnkiWeb failed. The server's log says why.")
 
     def _describe(self, error: BaseException) -> str:
@@ -291,10 +296,10 @@ class AnkiWeb:
             return "There are changes to sync. If they can't be merged, sync will say so and change nothing."
 
     def sync_now(self) -> str:
-        with open_collection(self._dir) as col:
+        with self._reported(), open_collection(self._dir) as col:
             self.sync(col)
-        self.sync_media(None)
-        return self._media_problem or "Synced."
+        self._sync_all_media()
+        return "Synced."
 
     def first_download(self) -> str:
         """Fills a missing or empty collection from AnkiWeb. The only full sync there is, and it only goes this way."""
@@ -315,8 +320,13 @@ class AnkiWeb:
                 finally:
                     col.reopen(after_full_sync=True)  # Anki has it open again, whether that worked or not
                 cards = col.card_count()
+        self._sync_all_media()
+        return f"Downloaded {cards} cards."
+
+    def _sync_all_media(self) -> None:
         self.sync_media(None)
-        return self._media_problem or f"Downloaded {cards} cards."
+        if self._media_problem:
+            raise SyncFailed(self._media_problem)
 
     def _find_account(self, folder: Path) -> None:
         """Logs in and checks that AnkiWeb has cards, using a new collection that has never been synced.
@@ -391,23 +401,30 @@ def main(arguments: List[str], base_dir: Path) -> int:
     except ConfigError as error:
         print(error, file=sys.stderr)
         return 1
+    except OSError as error:
+        print(f"Can't read or save {CONFIG_NAME}: {error.strerror}.", file=sys.stderr)
+        return 1
     if not config.ankiweb:
         print('AnkiWeb sync is off. Turn it on with "ankiweb": true in server_config.json.', file=sys.stderr)
         return 1
-    failed = []
+    ankiweb = AnkiWeb(config)
+    finished = []  # only what gets to the end counts as success
 
     def run() -> None:
         try:
-            print(COMMANDS[arguments[0]](AnkiWeb(config)))
+            print(COMMANDS[arguments[0]](ankiweb))
+            finished.append(True)
         except ServerError as error:
             print(error, file=sys.stderr)
-            failed.append(error)
+        except BaseException as error:  # a crash in Anki's Rust code isn't an Exception
+            log.error("The command failed: %s", ankiweb._describe(error))
+            print("Something went wrong, so this may not have finished. The message above says why.", file=sys.stderr)
 
     # Not on the main thread, where Anki prints a stack trace for anything that takes more than a moment.
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
     thread.join()
-    return 1 if failed else 0
+    return 0 if finished else 1
 
 
 if __name__ == "__main__":
