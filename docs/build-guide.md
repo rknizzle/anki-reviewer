@@ -259,15 +259,18 @@ venv/bin/python -W ignore -c 'import anki.collection as c; col = c.Collection("d
 
 Only when step 7 worked.
 
-1. On the handheld, make sure that nothing is waiting to be sent, and stop the test server.
+1. **Send what the handheld still has to the test server:** with it running, hold page down, until the home screen no
+   longer says that there are answers to send. Then stop it. The real server rejects answers for test cards, and the
+   handheld then deletes them. Don't rate anything more until the handheld has your own cards.
 2. Go back to the project's own folder (`cd ../anki-reviewer`, or whatever yours is called), and set it up there with the
    same three install commands as in step 7.
 3. **Quit Anki, and copy your collection somewhere safe before anything else.** In Anki, File > Export, "Anki collection
    package", with media. If `db` in this folder already holds a collection, copy that too:
    `cp -Rp db ~/anki-collection-backup`.
-4. Follow [ankiweb.md](ankiweb.md): it turns on syncing with AnkiWeb, or downloads your collection from it, and has you
-   check one review on your phone before you rely on it. Syncing with the real AnkiWeb has never been tried.
-5. This server makes its own access key the first time it starts. Put that one in `config.txt`, and hold page down.
+4. Follow [ankiweb.md](ankiweb.md#turning-it-on), every step in order. It turns on syncing with AnkiWeb, or downloads
+   your collection from it, starts this server, has you put **this server's** access key in `config.txt` and download
+   your own cards, and then check one review on your phone. Syncing with the real AnkiWeb has never been tried.
+5. **If you use FSRS**, read [this](ankiweb.md#if-you-use-fsrs) first: sync on the day you review.
 
 ## If something's wrong
 

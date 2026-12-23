@@ -13,14 +13,21 @@ The paths below are from the server's folder. `db` is the folder that `collectio
 
 ## Turning it on
 
-1. Stop the server, and quit Anki if it has this collection open.
-2. Copy the whole collection folder somewhere safe:
+Do these in order.
+
+1. **If the handheld has been used with another server**, such as the [build guide](build-guide.md)'s test one, send what
+   it has to that one first. With that server running, hold page down, until the handheld's home screen no longer says
+   that there are answers to send. Then stop that server. A server only takes answers for cards it gave out itself: this
+   one would reject them, and the handheld would delete them. Don't rate anything more until step 9 has brought your own
+   cards.
+2. Stop this server, and quit Anki if it has this collection open.
+3. Copy the whole collection folder somewhere safe, if there is one:
 
    ```sh
    cp -Rp db ~/anki-collection-backup
    ```
 
-3. Put your AnkiWeb login in `anki_credentials.json`, if it isn't there already, and make it private:
+4. Put your AnkiWeb login in `anki_credentials.json`, if it isn't there already, and make it private:
 
    ```json
    {"username": "you@example.com", "password": "your password"}
@@ -31,31 +38,52 @@ The paths below are from the server's folder. `db` is the folder that `collectio
    ```
 
    The server only reads this to log in. After that it uses a login key, which it keeps in `ankiweb_login.json`.
-4. In `server_config.json`, set `"ankiweb": true`.
-5. See where things stand. This changes nothing:
+5. In `server_config.json`, set `"ankiweb": true`. If there's no such file yet, make it first with
+   `cp -n server_config.example.json server_config.json`.
+6. See where things stand. This changes nothing:
 
    ```sh
    venv/bin/python -W ignore -m server.ankiweb status
    ```
 
-6. Sync. The first time can take a while if there are many pictures:
+7. Sync. The first time can take a while if there are many pictures:
 
    ```sh
    venv/bin/python -W ignore -m server.ankiweb sync
    ```
 
-7. Start the server. Review one card on the handheld and sync it. Then sync your phone and check that the review is
-   there: in the browser, open the card's info and look at its history.
+8. Start the server: `venv/bin/python -W ignore sync_server.py`. Its access key is `access_key` in
+   `server_config.json`.
+9. **Give the handheld this server's key.** On its SD card's `config.txt`, set `access_key` to that key, and
+   `server_url` to this computer's address. Put the card back and hold page down. It downloads your cards, which can
+   take a few minutes. Press a colored button: the card has to be one of yours. If it's a test card, or the handheld
+   says it can't sync, sort that out before you rate anything.
+10. Rate one card on the handheld, and hold page down again. Then sync your phone and check that the review is there: in
+    the browser, open the card's info and look at its history.
 
 ## Starting from what's on AnkiWeb
 
-If the server has no collection yet, or one with no cards, stop the server and run this in place of step 6:
+If the server has no collection yet, or one with no cards, run this in place of steps 6 and 7, then carry on from step 8:
 
 ```sh
 venv/bin/python -W ignore -m server.ankiweb first-download
 ```
 
 It refuses if the collection has any cards.
+
+## If you use FSRS
+
+If your deck options have FSRS on, **sync the handheld on the same day that you review on it.** An answer that reaches
+the server on the day it was given (Anki's day, which starts at 4 am unless you've changed it) gets the interval, due
+date and memory state that Anki itself would give. **One that arrives on a later day doesn't.** Anki works it out as if
+you had answered when it arrived, so the interval is too long, sometimes by far. With made-up cards, uploaded 3 days
+late: a review card rated Good got 54 days instead of 45, and a new card rated Good twice got 24 days instead of 4.
+This isn't fixed yet.
+
+That's from tests on made-up cards, with FSRS and Anki's scheduler on one computer. Check it once on your own cards:
+before step 10, sync Anki on your computer, find the card that the handheld shows, and note the time Anki puts over
+Good for it, without answering. Rate it Good on the handheld, sync both, and the card's info should show about that
+interval.
 
 ## If something is wrong
 
