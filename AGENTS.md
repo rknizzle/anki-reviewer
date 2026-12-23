@@ -9,7 +9,7 @@ server talk, the file layout and the decisions so far. If you change one of its 
 section, and the sections it affects, in the same PR.
 
 It isn't all built yet. Today there is only the server: it makes bundles of today's cards for download and applies
-reviews, following the protocol in the design doc.
+reviews, following the protocol in the design doc. It can also sync with AnkiWeb, which is off by default.
 
 ## Never touch the real collection
 
@@ -19,8 +19,9 @@ They are gitignored and can't be recovered from git.
 - Work in a worktree, where `db/` doesn't exist, and seed a throwaway collection (below).
 - Never copy, symlink, edit or delete the main checkout's `db/`, `db2/` or `db-backup/`, and don't start the
   server or run the scripts there: `POST /api/v1/reviews` changes card scheduling for good.
-- Never read, print or commit `anki_credentials.json` (the AnkiWeb login), or commit `server_config.json` (the
-  server's access key). The GitHub repo is public.
+- Never read, print or commit `anki_credentials.json` (the AnkiWeb login) or `ankiweb_login.json` (its login key), or
+  commit `server_config.json` (the server's access key). The GitHub repo is public.
+- Never contact the real AnkiWeb. Use Anki's own sync server on this computer, as below.
 
 ## Stack
 
@@ -38,6 +39,7 @@ They are gitignored and can't be recovered from git.
 | `server/bundles.py` | Makes bundles in the background |
 | `server/render.py`, `server/card.js` | Turn a card into pictures: the Python side, and the part that runs in the browser |
 | `server/reviews.py`, `server/ledger.py` | Apply an upload exactly once; the records that make that possible |
+| `server/ankiweb.py` | Syncs with AnkiWeb, and the `status`, `sync` and `first-download` commands |
 | `tests/` | pytest tests, on temporary collections |
 | `docs/` | The design doc and drawings |
 | `exporter_poc.py` | The proof of concept it grew from; renders one due card to `export_output/` |
@@ -66,11 +68,11 @@ venv/bin/playwright install chromium
 Check, which must pass before a PR:
 
 ```sh
-uvx ruff@0.17.8 check --select E9,F63,F7,F82 . && venv/bin/python -W ignore -m pytest -q -n 4
+uvx ruff@0.17.8 check --select E9,F63,F7,F82 . && venv/bin/python -W ignore -m pytest -q -n 4 --dist worksteal
 ```
 
 The tests run in 4 processes, so no test may rely on another, on a fixed port or on a file outside its own temporary
-folder, and a test's parameters can't be random. Leave out `-n 4` to debug one test.
+folder, and a test's parameters can't be random. Leave out `-n 4 --dist worksteal` to debug one test.
 
 Ruff's default rules report existing problems. Don't fix those in an unrelated ticket.
 
@@ -78,8 +80,10 @@ Ruff's default rules report existing problems. Don't fix those in an unrelated t
 
 The tests in `tests/` make a new collection in a temporary folder each time: use the `anki`, `device` and
 `record_bundle` fixtures in `tests/conftest.py`, and never open a collection anywhere else. `fake_renderer` skips the
-browser, for tests that aren't about pictures. A change to what an endpoint does also needs a try on a running
-server, as below. `raspberry_pi_v1_archive/test_anki.py` is a script, not a test.
+browser, for tests that aren't about pictures. `tests/test_ankiweb.py` syncs with `python -m anki.syncserver`; the
+`only_local_syncs` fixture fails any test that would sync with anything else or do a full upload. A change to what an
+endpoint does also needs a try on a running server, as below. `raspberry_pi_v1_archive/test_anki.py` is a script, not
+a test.
 
 Two traps in the `anki` package: import `anki.collection` before any other `anki` module (`server/__init__.py` does),
 and don't answer cards in the same opening of the collection that built the study queue.
@@ -139,6 +143,12 @@ From the root of a worktree, never the main checkout.
 
    For a change to how cards look, cut the pages out of the pack with the manifest's offsets and look at them.
 
+   For a change to sync, run `python -m anki.syncserver` on a free port, with `SYNC_USER1=<name>:<password>`,
+   `SYNC_HOST=127.0.0.1`, `SYNC_PORT` and `SYNC_BASE` (a temporary folder) in its environment. Set `"ankiweb": true` and
+   `"ankiweb_endpoint": "http://127.0.0.1:<port>/"` in `server_config.json`, and put the made-up login in this worktree's
+   `anki_credentials.json`. **Without the endpoint, the server syncs with the real AnkiWeb.** As a second lock, start it
+   with `HTTPS_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1`.
+
 5. Stop the server process you started. To seed again, first run `test -f .git && rm -rf db`. The `test` keeps
    it from deleting the real collection in the main checkout.
 
@@ -150,7 +160,8 @@ Rate a ticket `risk:high` if it changes:
   the user's review history. Never write to `revlog` directly.
 - The records in `handheld.sqlite3` (`server/ledger.py`): a wrong row counts a review twice or loses it. The device
   deletes a review on any of the four statuses, so a wrong `skipped` or `rejected` loses an answer for good.
-- AnkiWeb sync or credentials: a full sync overwrites one side with the other.
+- AnkiWeb sync or credentials (`server/ankiweb.py`): a full sync overwrites one side with the other. The only one in the
+  code is `first-download`'s, into a collection with no cards. Never add another, and never a full upload.
 - Network exposure: the server listens on `0.0.0.0`. The access key check in `server/app.py` covers every request,
   nothing serves media files, and Flask's debugger must never be on.
 - Anything that deletes, moves or replaces files in `db/`, `db2/` or `db-backup/`.

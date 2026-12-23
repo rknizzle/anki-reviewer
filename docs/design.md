@@ -154,12 +154,13 @@ Every error reply is `{"error": "<code>", "message": "<plain sentence>"}`.
 | 409 | `not_ready` | Manifest or pack of a bundle that isn't `ready` |
 | 416 | `bad_range` | The pack's `Range` starts at or past its end |
 | 500 | `internal_error` | Anything unexpected |
-| 503 | `collection_busy` | Something else, such as Anki itself, has the collection open |
+| 503 | `collection_busy` | Something else, such as Anki itself or a sync in progress, has the collection open |
 | 503 | `sync_failed` | The AnkiWeb sync before an upload failed. Nothing is applied |
 | 503 | `needs_attention` | AnkiWeb wants a full sync, which the server never does. Nothing is applied |
 
 `POST /api/v1/reviews`, `POST /api/v1/bundles` and `GET /api/v1/status` open the collection, so they can answer
-`collection_busy`. The device treats that code the same way from any endpoint: try again later.
+`collection_busy`. The device treats that code the same way from any endpoint: try again later. A request waits up to
+10 seconds for a sync or another request to finish before it gets that answer.
 
 ### `POST /api/v1/reviews`
 
@@ -227,6 +228,9 @@ Reply 200: `{"status": "building", "done": 12, "total": 100, "error": null}`.
 | `done` | integer | Cards made so far |
 | `total` | integer | Cards in the bundle; 0 until they're chosen |
 | `error` | string or `null` | An error code from the table above when `failed`, else `null` |
+
+With AnkiWeb sync on, a bundle can stay at `done` 0 for a few minutes while the collection and its pictures sync. If
+that sync fails the bundle is still made, from what the server has.
 
 ### `GET /api/v1/bundles/<id>/manifest`
 
@@ -313,6 +317,26 @@ The server's own records are in `handheld.sqlite3`, next to the collection. Rows
 - **Leeches.** If a failed answer makes Anki suspend the card as a leech, the device's later answers for it are
   `skipped` as `suspended`, since Anki wouldn't have shown it again either.
 
+## Syncing with AnkiWeb
+
+Off unless `server_config.json` has `"ankiweb": true`. [ankiweb.md](ankiweb.md) is the user's guide.
+
+- **Normal syncs only.** Anki merges both sides' changes. When it can't, it asks for a full sync, where one side replaces
+  the other. The server never does that: it changes nothing, reports `needs_attention` and says what to do. The code has
+  no full upload at all, and its one full download is the `first-download` command, which refuses if there are cards.
+- **Upload.** The server syncs, applies the reviews and syncs again, all in one opening of the collection, so nothing
+  can change it in between. If the first sync fails, nothing is applied, because "reviewed elsewhere" can't be judged.
+  If the second fails, the reviews count all the same, the status says `error`, and the next sync sends them.
+- **Bundle.** The server syncs, then chooses the cards. Then it syncs media files for up to 120 seconds before drawing.
+  What hasn't arrived by then carries on arriving in the background.
+- **The collection stays free during a media sync**, so other requests are answered. During the rest of a sync they wait
+  up to 10 seconds, then get `collection_busy`. A sync gives up after 20 seconds without a byte from AnkiWeb, and a login
+  after 30.
+- **Login.** The user name and password come from `anki_credentials.json`. The server keeps only the login key it gets
+  for them, and logs in again if that's refused. No password, key or email goes into a log or a reply.
+- **Backups.** Before the first sync of each day, into `handheld-backups/` next to the collection. The last 14 stay. If a
+  backup fails, there's no sync.
+
 ## Card pictures
 
 The server draws each side of a card in a headless browser and cuts it into 320x240 pages. `server/card.js` runs in the
@@ -340,6 +364,8 @@ browser: it covers occlusions, fits the width and measures. `server/render.py` d
 | `sync_server.py` | How the server is started |
 | `server/` | The server's code |
 | `server_config.json` | The server's settings and access key, made on first start. Not in git; `server_config.example.json` is |
+| `ankiweb_login.json` | The AnkiWeb login key, readable only by the user. Not in git |
+| `handheld.sqlite3`, `handheld-backups/` | Next to the collection: the server's records, and its daily backups. Not in git |
 | `bundle_cache/` | The last 3 bundles. Not in git, and safe to delete while the server is stopped |
 | `tests/` | The server's tests |
 | `firmware/` | PlatformIO project: `lib/core` (device logic, no Arduino code), `src` (the T4), `sim` (the simulator) |
@@ -429,6 +455,26 @@ over-the-air updates.
 - A card is also left out if either side has nothing to show (such as only a sound), if it isn't drawn within 5 seconds
   (such as a web picture that never arrives), or if a side is over 66 screens long.
 
+### ANKI-5 (2026-12-23): AnkiWeb sync
+
+- The rules under [Syncing with AnkiWeb](#syncing-with-ankiweb).
+- A bundle is still made when the sync before it fails, whatever the reason. That's safe, because an upload has to sync
+  first and then skips what was reviewed elsewhere.
+- The second sync of an upload only happens if a review was applied.
+- Anki finds "no changes" by comparing the milliseconds at which each side last changed. An answer in the very
+  millisecond a sync ended would never be noticed, so before a sync the server looks for unsent reviews and cards, and
+  moves the collection's time on by 1 ms if Anki would miss them.
+- Media files are synced through an empty collection in memory that points at the real media folder. Anki stops a media
+  sync when its collection closes, and keeping the real one open would block every other request.
+- If the media folder is empty but Anki's records say it had files, media isn't synced. Anki would take them all for
+  deleted, and delete them on AnkiWeb and every device.
+- `first-download` first asks AnkiWeb with a new, throwaway collection. The real one may be empty because its cards were
+  deleted, and even asking with it would delete them on AnkiWeb too.
+- A problem with media files alone leaves `ankiweb` at `ok` and explains itself in `message`.
+- The state in `/api/v1/status` isn't saved. After a restart it's `ok`, with a message that nothing has synced yet.
+- The login key is kept with the sync address it belongs to, and never sent to another. AnkiWeb can move an account to
+  another of its addresses, and that one is remembered too.
+
 ## Unconfirmed
 
 Check these on the real board. The case and firmware should leave room for each to be wrong.
@@ -452,4 +498,4 @@ polarity is checked. The self-test is the firmware's test page (hold page up whi
 | Battery voltage on GPIO 35, halved | Read from the schematic only | Measure the loose battery's voltage, plug it in (polarity checked), leave USB unplugged: the self-test should read about the same |
 | The board's own buttons | `T4_V13.h` and the schematic say 37, 38 and 39. The pin table in LilyGO's README disagrees; it's not used here | In the self-test, one of the three should show as page up (39), and the boot button as page down |
 | Everything else on real hardware | Nothing here has been tried on it | Run every part of the self-test: buttons, colors, SD, battery, Wi-Fi and the server's reply |
-| The real AnkiWeb | Sync has not been tried with it | Back up the collection, turn sync on, review one card, sync, and find that review on AnkiWeb |
+| The real AnkiWeb | Sync has not been tried with it | Follow [ankiweb.md](ankiweb.md): back up the collection, turn sync on, review one card, sync, and find that review on the phone |
