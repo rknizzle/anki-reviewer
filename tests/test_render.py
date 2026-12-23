@@ -221,6 +221,12 @@ def test_an_occlusion_fits_under_its_header_with_the_rest_after_it(cards):
     assert _is(front[1].getpixel((160, 15)), GREEN) and _is(front[1].getpixel((160, 225)), GREEN)
 
 
+def test_an_occlusion_that_starts_on_half_a_pixel_is_kept(cards):
+    css = ".card, .card div { font-size: 15px; line-height: 1.5 }"  # the image starts at 32.5
+    front, back, _start = cards.draw(cards.add_occlusion(**_one(SHAPES[1][2]), header="The header", css=css)[1])
+    assert _count(front[0], GREEN) == 0 and _count(back[0], GREEN) > 1000
+
+
 def test_the_template_doesnt_have_to_ask_for_the_masks(cards):
     for script in ("", "anki.setupImageCloze();", "throw new Error('broken');"):
         card_id = cards.add_occlusion(**_one(SHAPES[1][2]), script=script)[1]

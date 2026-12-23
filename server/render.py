@@ -283,8 +283,8 @@ def _render_side(tab: _Tab, side: str, is_occlusion: bool) -> Tuple[List[bytes],
     if layout["occlusion"]:
         left, top, width, height = layout["occlusion"]
         if is_front:
-            box = (left, top, left + width, top + height)
-            _check_covered(tab, image.crop(tuple(round(at) for at in box)), layout["occlusion"])
+            box = [round(at) for at in (left, top, left + width, top + height)]
+            _check_covered(tab, image.crop(box), (box[0], box[1], box[2] - box[0], box[3] - box[1]))
         if layout["zoom"]:
             tab.call("zoom")
             zoomed = tab.screenshot()
