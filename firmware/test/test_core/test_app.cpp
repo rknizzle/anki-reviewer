@@ -492,6 +492,10 @@ TEST_CASE("a missing SD card, from the start and in the middle") {
   world.storage.missing = false;
   world.good();
   CHECK(world.app->screen() == Screen::kHome);
+  world.storage.missing = true;
+  world.sync();
+  CHECK(world.app->message().find("Put the SD card in") == 0);
+  world.storage.missing = false;
   world.sync();
   world.review(1);
 

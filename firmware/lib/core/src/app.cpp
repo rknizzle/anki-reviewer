@@ -171,8 +171,8 @@ void App::runSync() {
   if (platform_.power.tooLowToSync()) {
     return showMessage("Charge me", "The battery is too low to sync. Your answers are safe.", After::kHome);
   }
-  if (!journal_.loaded() && !reload()) return showStorageProblem(After::kReload);
-  config_problem_ = readConfig(platform_.storage, config_);  // it may be a different SD card by now
+  // Everything again, because it may be a different SD card by now, or another config.txt.
+  if (!reload()) return showStorageProblem(After::kReload);
   if (!config_problem_.empty()) return showMessage("Can't sync", config_problem_, After::kHome);
 
   screen_ = Screen::kSyncing;
