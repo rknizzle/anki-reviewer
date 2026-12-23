@@ -25,3 +25,7 @@ server_config.json
 bundle_cache/
 handheld.sqlite3*
 handheld-backups/
+
+# The firmware: builds, downloaded libraries, and the settings with the Wi-Fi password
+firmware/.pio/
+config.txt
