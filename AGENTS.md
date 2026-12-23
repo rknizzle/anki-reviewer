@@ -59,15 +59,18 @@ Factory worktrees are set up already (`[worktrees] setup` in `factory.toml`). By
 
 ```sh
 uv venv --python 3.9 venv
-uv pip install --python venv/bin/python -r requirements.txt pytest
+uv pip install --python venv/bin/python -r requirements.txt pytest pytest-xdist
 venv/bin/playwright install chromium
 ```
 
 Check, which must pass before a PR:
 
 ```sh
-uvx ruff@0.17.8 check --select E9,F63,F7,F82 . && venv/bin/python -W ignore -m pytest -q
+uvx ruff@0.17.8 check --select E9,F63,F7,F82 . && venv/bin/python -W ignore -m pytest -q -n 4
 ```
+
+The tests run in 4 processes, so no test may rely on another, on a fixed port or on a file outside its own temporary
+folder, and a test's parameters can't be random. Leave out `-n 4` to debug one test.
 
 Ruff's default rules report existing problems. Don't fix those in an unrelated ticket.
 

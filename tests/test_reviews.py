@@ -507,7 +507,7 @@ def test_a_badly_formed_upload_is_400(device, body):
     "field, value",
     [
         ("review_id", "ABC"),
-        ("review_id", _GOOD["review_id"].upper() + "g"),
+        ("review_id", "0123456789ABCDEF" * 2 + "g"),
         ("bundle_id", ""),
         ("bundle_id", "../b1"),
         ("card_id", 1),
