@@ -9,8 +9,8 @@ server talk, the file layout and the decisions so far. If you change one of its 
 section, and the sections it affects, in the same PR.
 
 It isn't all built yet. Today there are the server, which makes bundles of today's cards for download, applies reviews
-and can sync with AnkiWeb (off by default), and the device's logic, which runs in a simulator on the Mac. There is
-nothing for the T4 itself yet.
+and can sync with AnkiWeb (off by default), the device's logic, which also runs in a simulator on the Mac, and the
+firmware for the T4. The firmware compiles, but nobody has tried it on a real board.
 
 ## Never touch the real collection
 
@@ -45,7 +45,9 @@ They are gitignored and can't be recovered from git.
 | `server/ankiweb.py` | Syncs with AnkiWeb, and the `status`, `sync` and `first-download` commands |
 | `tests/` | pytest tests, on temporary collections |
 | `scripts/check.py` | The check: runs all of its parts at the same time |
-| `firmware/lib/core/` | Everything the device does, without the hardware. `platform.h` is what it needs from the hardware, `journal.cpp` keeps the answers, `sync.cpp` talks to the server, and `app.cpp` has the screens and buttons |
+| `firmware/lib/core/` | Everything the device does, without the hardware. `platform.h` is what it needs from the hardware, `journal.cpp` keeps the answers, `sync.cpp` and `socket_http.cpp` talk to the server, `app.cpp` has the screens, the buttons and sleep, and `self_test.cpp` is the page for finding hardware problems |
+| `firmware/src/` | The T4's version of `platform.h`, and nothing that could be decided in `lib/core`. `pins.h` has every pin; a pin number anywhere else is a mistake |
+| `firmware/README.md` | The user's guide to flashing, the self-test and what to change if the hardware differs |
 | `firmware/lib/tjpgd/` | A JPEG decoder by ChaN, copied unchanged. Don't edit it |
 | `firmware/sim/` | The simulator |
 | `firmware/test/test_core/` | Tests of `lib/core`. `fakes.h` has an SD card, a server and a user that go wrong on purpose |
@@ -86,7 +88,10 @@ It runs these at the same time, and fails if any of them does. To run one alone:
 uvx ruff@0.17.8 check --select E9,F63,F7,F82 .
 venv/bin/python -W ignore -m pytest -q -n 4 --dist worksteal
 pio test -d firmware -e native
+pio run -d firmware -e t4
 ```
+
+Warnings in `firmware/src` fail the T4 build. Only the user has the board: agents never flash anything or open a serial port.
 
 pytest runs in 4 processes, so no test may rely on another, on a fixed port or on a file outside its own temporary
 folder, and a test's parameters can't be random. Leave out `-n 4 --dist worksteal` to debug one test.
@@ -106,6 +111,10 @@ a test.
 of a session, and check that every answer reaches Anki once. A change to `journal.cpp`, `sync.cpp` or `session.cpp` needs
 its new cases in those sweeps (`runEverything` in `test_app.cpp`). `tests/test_simulator.py` builds the simulator and
 runs it against the real server.
+
+`test_power.cpp` covers sleep, the battery and the buttons' timing, `test_self_test.cpp` the self-test, and
+`test_pins.cpp` checks `src/pins.h` against the ESP32's rules. What's in `firmware/src` can't be tested here, so keep it
+small, and put any decision in `lib/core`.
 
 Two traps in the `anki` package: import `anki.collection` before any other `anki` module (`server/__init__.py` does),
 and don't answer cards in the same opening of the collection that built the study queue.
@@ -185,6 +194,8 @@ cp firmware/config.example.txt "$TMPDIR/sd/config.txt"   # then set server_url a
 sim() { firmware/.pio/build/sim/program --sd "$TMPDIR/sd" --out "$TMPDIR/screens" "$@"; }
 sim hold-down                                # sync
 sim good good wait 500 again                 # start, flip, rate
+sim good wait 200000 good                    # fall asleep on a card and wake up on it
+sim --self-test up                           # the self-test, and its first color
 sim --interactive                            # with the keyboard, in a terminal at least 160 wide
 sim --help                                   # every command, including power cuts and other faults
 ```
@@ -201,7 +212,8 @@ Rate a ticket `risk:high` if it changes:
 - The records in `handheld.sqlite3` (`server/ledger.py`): a wrong row counts a review twice or loses it. The device
   deletes a review on any of the four statuses, so a wrong `skipped` or `rejected` loses an answer for good.
 - The device's record of answers: `firmware/lib/core/src/journal.cpp`, `sync.cpp`, and what `app.cpp` does when a save
-  fails. A bug loses answers, or sends one twice under a new ID, which the server can't notice.
+  fails, such as never sleeping until it's saved. A bug loses answers, or sends one twice under a new ID, which the server
+  can't notice. An ID that repeats loses an answer too: `random_pool.cpp`, and `seedRandom` in `firmware/src/main.cpp`.
 - AnkiWeb sync or credentials (`server/ankiweb.py`): a full sync overwrites one side with the other. The only one in the
   code is `first-download`'s, into a collection with no cards. Never add another, and never a full upload.
 - Network exposure: the server listens on `0.0.0.0`. The access key check in `server/app.py` covers every request,

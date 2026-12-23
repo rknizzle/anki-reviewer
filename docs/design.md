@@ -48,7 +48,11 @@ The side buttons are page up and page down. USB and the power button are on the 
 - Turning on shows the home screen: cards left, answers to send, battery and last sync. A front button starts.
 - Problems are plain sentences that say what to do. If an answer can't be saved, the device says so and stays there
   until it is.
-- Any front button wakes the device. After a long idle it turns fully off, and the power button turns it on.
+- Without a press the screen dims after 1 minute and the device sleeps after 3. Any front button wakes it on the same
+  side and page of the same card, and that press does nothing else. After 1 hour asleep it turns fully off, and the
+  power button turns it on. It never sleeps or turns off while an answer isn't saved, or during a sync.
+- With the battery under 3.4 V and USB out, it says "Charge me" and won't sync. Reviewing still works.
+- Holding page up while turning on opens the self-test. [firmware/README.md](../firmware/README.md) explains it.
 - Cards are studied in the manifest's order. A card with passes left comes back after 10 other cards, or at the
   end. A failed card keeps coming back until it's passed.
 - All decks, following Anki's own daily limits and new cards. A server setting chooses decks.
@@ -78,7 +82,9 @@ measured or tried on a real board.
 own three buttons are on the left and the antenna is on the right. (Unconfirmed.)
 
 **Power chip:** the IP5306 is at I2C address `0x75`. Write `0x37` to register `0x00` to keep its output on at low
-load, and `0x35` to let it switch itself off. LilyGO's example writes these two values.
+load, and `0x35` to let it switch itself off. LilyGO's example writes these two values. The firmware writes `0x37`
+whenever it starts or wakes. When it has been asleep for an hour, a timer wakes the chip, which writes `0x35` and sleeps
+again. Bit 3 of registers `0x70` (charging) and `0x71` (full) says that USB is in; that's from other boards' code.
 
 ## Pins
 
@@ -106,7 +112,8 @@ Numbers are ESP32 GPIO numbers.
 
 - The front four are active high because the ESP32 can only wake on "any of these pins" when they go high
   (`ESP_EXT1_WAKEUP_ANY_HIGH`). They're the only wake buttons. Page up and page down are active low.
-- GPIO 0 is a boot pin: never a wake source, and holding it while turning on enters flashing mode.
+- GPIO 0 is a boot pin: never a wake source, and holding it while turning on enters flashing mode. GPIO 2 (SD card)
+  and 12 (screen) are boot pins too, but no button is on them. An SD card may hold 2 high, which stops flashing.
 - GPIO 36 and 39 can give very short false pulses, which debouncing has to reject.
 - GPIO 39 is also wired to one of the board's own three buttons (the other two are on 37 and 38), and GPIO 0 to
   its boot button. Those work as page up and page down too.
@@ -418,11 +425,11 @@ browser: it covers occlusions, fits the width and measures. `server/render.py` d
 | `bundle_cache/` | The last 3 bundles. Not in git, and safe to delete while the server is stopped |
 | `tests/` | The server's tests |
 | `scripts/check.py` | Runs every check at the same time |
-| `firmware/` | PlatformIO project: `lib/core` (device logic, no Arduino code), `lib/tjpgd` (JPEG decoder), `src` (the T4), `sim` (the simulator), `test` (tests of `lib/core`) |
+| `firmware/` | PlatformIO project: `lib/core` (device logic, no Arduino code), `lib/tjpgd` (JPEG decoder), `src` (the T4; `pins.h` has every pin), `sim` (the simulator), `test` (tests of `lib/core`) |
 | `cad/` | The case, in build123d, as its own uv project |
 | `docs/` | This file and the guides |
 
-`firmware/src` and `cad/` are added by later tickets.
+`cad/` is added by a later ticket.
 
 ### Libraries
 
@@ -430,6 +437,10 @@ The firmware's, with exact versions in `firmware/platformio.ini`:
 
 | Library | Used for | License |
 | --- | --- | --- |
+| PlatformIO's espressif32 6.12.0 | Building for the T4 | Apache 2.0 |
+| Arduino core for the ESP32 2.0.17, with its SPI, Wire, SD and WiFi libraries | The T4's hardware | LGPL 2.1 or later; SD is Apache 2.0 |
+| ESP-IDF 4.4, inside the Arduino core (with FreeRTOS, lwIP, FatFs and Mbed TLS) | The same | Apache 2.0; MIT, BSD, FatFs's own (BSD-like), Apache 2.0 |
+| The ILI9341's start-up values in `t4_display.cpp`, from TFT_eSPI 2.5.43 | Turning the screen on | MIT and BSD |
 | ArduinoJson 7.4.3 | JSON | MIT |
 | TJpgDec R0.03, copied into `firmware/lib/tjpgd` from TJpg_Decoder 1.1.0 | Drawing pages | Its own: free for any use if the notice stays in the source |
 | Aileron Regular, made into `font.cpp` from the copy in Pillow | Text on the device's own screens | CC0 |
@@ -557,7 +568,35 @@ over-the-air updates.
 - `server_url` is `http://` and a host, with no path.
 - `lib/core` draws every screen itself, text included, so the simulator's pictures are what the T4 will show.
 - `lib/core` doesn't handle sleep. ANKI-7 can turn the device back on with `App::begin()`, which shows the home screen
-  with the same card next.
+  with the same card next. (Changed by ANKI-7: it does now.)
+
+### ANKI-7 (2026-12-23): the T4
+
+- `lib/core` decides when to dim, sleep and turn off, and has the self-test, the buttons' timing and the battery's
+  percentage. `firmware/src` only talks to the hardware. So all of it runs in the simulator and the tests.
+- The HTTP client is our own, on plain sockets, and the simulator uses it too instead of libcurl. Without a board, that's
+  the only way to try the T4's network code. The ESP32's own clients also can't be cancelled while they connect.
+- The screen's driver is our own as well: about 100 lines, with TFT_eSPI's start-up values. TFT_eSPI itself wants its
+  pins as build settings, and every pin should be in `pins.h`.
+- The screen runs at 40 MHz, not LilyGO's 60, which is over what the ESP32 promises for these pins. The SD card runs at
+  20 MHz, and at 4 after the first problem that isn't a missing or full card.
+- The rotation comes from LilyGO's photo of the T4, where text is upright with the buttons below and USB on the left.
+- The PSRAM isn't used. A sync needs at most 65 kB on top of the Wi-Fi, and about 175 kB should be free by then.
+- What goes through deep sleep is the clock, the card, its side and page, and how long it had been looked at. Everything
+  else is worked out again from the SD card. A sleep doesn't count towards how long an answer took, and neither does the
+  time from the last press until it fell asleep.
+- The clock counts as exact after a sleep. The chip's own oscillator keeps it, which can be a few percent off, so after an
+  hour asleep it may be off by a few minutes until the next sync.
+- A front button that's stuck down when the device falls asleep can't wake it that time. Otherwise it would wake at once,
+  over and over, until the battery is empty.
+- While an answer can't be saved, the device stays on, dimmed, until it's saved or the battery is empty.
+- "Charge me" isn't shown when the power chip says that USB is in, or under 2.5 V, where there can't be a battery. If the
+  chip doesn't answer and the charger makes the voltage jump about without a battery, it can still show by mistake.
+- Review IDs come from a hash of the chip's noise, read at every start before the ADC or the Wi-Fi is used, its serial
+  number, a counter, the time, and more from the generator for each ID. A repeated ID would lose an answer.
+- The device calls itself `t4-` and its serial number.
+- The self-test leaves after 10 minutes without page up or page down. The front buttons don't count, because their pins
+  are loose until they're soldered.
 
 ## Unconfirmed
 
@@ -573,9 +612,12 @@ polarity is checked. The self-test is the firmware's test page (hold page up whi
 | Battery plug, 1.25 mm pitch | The schematic's connectors are labeled `PH-2-WO`, and PH is normally a 2.0 mm family | With everything unplugged, measure between the centers of the socket's two pins with calipers, before buying |
 | Battery plug polarity | Sellers wire these both ways | With everything unplugged, find the socket contact that beeps to the USB socket's shell: that's minus. It must meet the battery's minus wire (meter on DC volts at the loose battery's plug; don't let the probes touch). Check the board's marks agree |
 | PSRAM, 8 MB | The schematic's memory part is `PN18S32`, which may be 4 MB. The ESP32 maps only 4 MB directly either way, so don't rely on more | Read the part number on the memory chip and look up its size |
-| How the board sits (USB on top, SD, plug and buttons left, antenna right) | Derived from LilyGO's pinout picture. Screen rotation depends on it | Hold it screen up, USB on top, and look. On USB, the self-test should be upright |
+| How the board sits (USB on top, SD, plug and buttons left, antenna right) | Derived from LilyGO's pinout picture and photo. Screen rotation depends on it | Hold it screen up, USB on top, and look. On USB, the self-test should be upright. If not, change `kUpsideDown` in `firmware/src/pins.h` |
+| Screen colors | The order of red and blue differs between panels | On USB, go through the self-test's colors with page up: each should match its name. If not, see [firmware/README.md](../firmware/README.md#if-somethings-wrong) |
 | Which button is the power button, and where it is | The schematic's `reset` switch is wired to both the IP5306's key input and the ESP32's reset | On USB, press the board's buttons: the one that restarts the screen is it |
-| The IP5306 answers over I2C, and how long it takes to switch off with `0x35` | Only some IP5306 chips have I2C. LilyGO's example comments call `0x37` the default next to the line that writes `0x35` | On a checked battery, USB unplugged: a front button should wake it after 10 idle minutes (`0x37` works), and not after 65 (`0x35` works) |
+| The IP5306 answers over I2C, and how long it takes to switch off with `0x35` | Only some IP5306 chips have I2C. LilyGO's example comments call `0x37` the default next to the line that writes `0x35` | The self-test says whether it answers. Then on a checked battery, USB unplugged: a front button should wake it after 10 idle minutes (`0x37` works), and not after 65 (`0x35` works; that's 2 minutes for it to switch off). If it still wakes after 65, try 75 |
+| The power chip's signs that USB is in (registers `0x70` and `0x71`) | From other boards' code, not from LilyGO | With a checked battery, the self-test's battery line should end in "USB in" on USB, and not without it |
+| Battery voltage on USB without a battery | It depends on what the charger does with nothing to charge | On USB with no battery, look at the self-test's battery line. "Charge me" must not show on the home screen |
 | Which end of the header is pin 1, and whether a header is fitted | Not on the schematic | Look for the header. With everything unplugged, pin 1's end is where the second pin of one row beeps to the USB socket's shell |
 | Button pins and wiring ([Buttons](#buttons)) | Not wired or tried yet | With everything unplugged, each front button's pin reads about 10k to GND, and beeps to 3V3 while pressed. Then each button shows in the self-test |
 | Page up's 4.7k pull-up on GPIO 39 | Read from the schematic only | With everything unplugged, measure from header pin 10 to 3V3: about 4.7k |
