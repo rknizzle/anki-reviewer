@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "app.h"
-#include "curl_http.h"
+#include "faulty_http.h"
 #include "folder_storage.h"
 #include "screen.h"
 
@@ -197,9 +197,9 @@ class Simulator {
   }
 
   FolderStorage storage_;
-  CurlHttp http_;
   Screen screen_;
   SimClock clock_;
+  FaultyHttp http_{clock_};
   SimButtons buttons_;
   SimPower power_;
   core::Platform platform_;

@@ -434,7 +434,7 @@ The firmware's, with exact versions in `firmware/platformio.ini`:
 | TJpgDec R0.03, copied into `firmware/lib/tjpgd` from TJpg_Decoder 1.1.0 | Drawing pages | Its own: free for any use if the notice stays in the source |
 | Aileron Regular, made into `font.cpp` from the copy in Pillow | Text on the device's own screens | CC0 |
 | doctest 2.4.12 | Tests only | MIT |
-| libcurl and zlib, macOS's own | Simulator only | curl, zlib |
+| zlib, macOS's own | Simulator only | zlib |
 
 ## Decisions
 
