@@ -144,7 +144,8 @@ def _both(anki, device, record_bundle, tmp_path, card_id, answers, uploads=1):
     def when(i, days_ago):
         if days_ago:
             return now_ms() - days_ago * DAY_MS + i
-        return max(day_start_ms + 1, now_ms() - 6 * 3600 * 1000) + i  # hours ago, but still today
+        # Hours ago, but still today. Not in the day's first second: Anki saves whole seconds, so it counts as yesterday.
+        return max(day_start_ms + 1000, now_ms() - 6 * 3600 * 1000) + i
 
     sent = [review(card_id, rating, answered_at_ms=when(i, days_ago)) for i, (rating, days_ago) in enumerate(answers)]
     size = math.ceil(len(sent) / uploads)

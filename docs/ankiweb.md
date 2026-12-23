@@ -77,11 +77,15 @@ Review and sync when you like. An answer gets the interval, due date and memory 
 reaches the server days later. That goes for cards without FSRS too.
 
 This was tested on made-up cards on one computer, against Anki's own scheduler, up to 30 days late. It hasn't been tried
-on a real collection, or with the real AnkiWeb. So check it once on your own cards: before step 10, sync Anki on your
-computer, find the card that the handheld shows, and note the time Anki puts over Good for it, without answering. Rate
-it Good on the handheld, sync both, and the card's info should show about that interval. It can be a few days off for a long
-one: Anki prefers days with fewer reviews, and the server doesn't. If it's far off, stop and don't review more on the
-handheld.
+on a real collection, or with the real AnkiWeb. So check it once on your own cards, after step 9:
+
+1. Sync Anki on your computer and study a deck there. Note the card it shows, turn it over, and note the time over
+   **Good**. Don't answer it: close the deck.
+2. Go through the cards on the handheld until that one comes, and rate it Good. If it doesn't come, pick another card.
+3. Sync the handheld, then Anki. The card's info should show about that interval.
+
+It can be a few days off for a long one: Anki prefers days with fewer reviews, and the server doesn't. If it's far off,
+stop, and don't review more on the handheld.
 
 What still differs is small: see "Where a late answer still differs" in [the design doc](design.md#applying-reviews).
 
