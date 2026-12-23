@@ -96,23 +96,41 @@ on the right.
 
 ![Wiring](wiring.svg)
 
-1. **Find pin 1 of the header.** Which end it is isn't known. The header pins that beep to the USB socket's metal shell
-   are ground: pin 2 is the 2nd from the pin 1 end, and pins 17 and 15 are the 4th and 6th in the other row. Mark pin 1
-   on the board.
-2. **Prepare the ribbon.** Cut one plug off, pull the wires apart at the cut end, and number them from the marked (usually
-   red) edge. Strip a little off each end, and keep the ends from touching.
-3. **Check which way the plug goes.** Push it onto the header. With the meter, wires **3, 8 and 12** must beep to the USB
-   socket's shell, and their neighbors (2, 4, 7, 9, 11 and 13) must not. It also fits the wrong way round, and one row
-   off: then other wires beep. Turn it round or move it until it's right, and mark the plug.
-4. **Cut off the 12 wires you don't use** right at the plug, with the plug off the board. Keep 3 (GND), 5 (3V3), 10, 13,
-   14, 17, 19 and 20. Cover every cut end with heat shrink or tape, so that no two can ever touch: VBAT and 5 V are among
+1. **Find pin 1 of the header.** Which of its two rows is pins 1 to 10, and which end pin 1 is at, aren't known. Find
+   the header pins that beep to the USB socket's metal shell: they're ground. One row has a single one: that's pin 2, in
+   the row of pins 1 to 10, and the end it's 2nd from is pin 1's end. The other row has two, 4th and 6th from that same
+   end (pins 17 and 15). Mark pin 1 on the board. If you find something else, stop.
+2. **Prepare the ribbon.** Cut one plug off, pull the wires apart at the cut end, and number them 1 to 20 from the marked
+   (usually red) edge. Strip a little off each end, and keep the ends from touching.
+3. **Find out which way the plug is on.** Push it onto the header. With the meter, try all 20 wires against the USB
+   socket's shell, note which beep, and find that set in this table. **Exactly those three must beep, and no others.**
+
+   | Ground wires that beep | GND | 3V3 | Hard | Easy | Page up | Good | Again | Page down |
+   | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+   | 3, 8, 12 | 3 | 5 | 13 | 17 | 19 | 20 | 14 | 10 |
+   | 9, 13, 18 | 18 | 16 | 8 | 4 | 2 | 1 | 7 | 11 |
+   | 4, 7, 11 | 4 | 6 | 14 | 18 | 20 | 19 | 13 | 9 |
+   | 10, 14, 17 | 17 | 15 | 7 | 3 | 1 | 2 | 8 | 12 |
+
+   **If your set is none of the four, the plug is one off, or something else is wrong. Move it and try again. If it still
+   doesn't match, stop, and don't cut anything.** Any of the four is fine, as long as the plug stays that way round: mark
+   the plug and the board so that it always goes on the same way, and write down your row of the table.
+4. **Check it a second way.** The table follows the usual way such a plug is wired, which nobody has measured on this
+   board. With everything still unplugged and the plug on, put one probe on the USB socket's shell:
+   - The wire in your row's **Page down** column must beep while you press the board's **boot button**, and not without it.
+   - The wire in your row's **Page up** column must beep while you press the board's **GPIO 39 button** (one of the three
+     in a row: try each), and not without it.
+
+   If either doesn't, stop, and don't cut anything.
+5. **Cut off the 12 wires you don't use** right at the plug, with the plug off the board. Keep only the 8 wires of your
+   row of the table. Cover every cut end with heat shrink or tape, so that no two can ever touch: VBAT and 5 V are among
    them.
-5. **Solder the two boards** as in the drawing. Their sizes, hole positions and how short to cut the wire ends are in
+6. **Solder the two boards** as in the drawing. Their sizes, hole positions and how short to cut the wire ends are in
    [cad/README.md](../cad/README.md#4-put-it-together). The four 10k resistors go from each front button's signal to GND.
-6. **Check with the meter before plugging in.** Between the 3V3 and GND wires: no beep, ever, whatever you press. Each
+7. **Check with the meter before plugging in.** Between the 3V3 and GND wires: no beep, ever, whatever you press. Each
    front button's wire: about 10k to GND, and beeps to 3V3 while pressed. Page up and page down: beep to GND only while
    pressed.
-7. Push the plug on the right way round, plug in USB, and run the self-test again. Press all six: each gets a line above
+8. Push the plug on the way you marked, plug in USB, and run the self-test again. Press all six: each gets a line above
    its name while down and below it afterwards, and no name lights up by itself.
 
 ## 5. The battery

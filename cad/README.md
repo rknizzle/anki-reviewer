@@ -140,7 +140,8 @@ The steps are in the order that has room. The tests try it, step by step.
   Keep them in separate bags.
 - **The ribbon has battery and 5 V wires in it.** The buttons need only 8 of its 20 wires. Cut the others off right at the plug and
   cover their ends, so that no two can touch.
-- **The ribbon's plug also fits the wrong way round, or one row off.** That could put 5 V on a button's pin. Mark pin 1 on both.
+- **The ribbon's plug also fits the wrong way round, or one row off.** That could put 5 V on a button's pin. Find which way it goes with the meter
+  ([build guide, step 4](../docs/build-guide.md#4-solder-the-buttons)), and mark the plug and the board.
 - **Nothing may press on the battery.** It has 1 mm to swell. If the back doesn't close by itself, don't force it with the screws:
   open it and look. Never put a screw or a cut wire end near the battery. A puffy or dented battery doesn't go in at all.
 - **Don't tighten hard.** The screws cut their threads into plastic. Stop when the head touches.

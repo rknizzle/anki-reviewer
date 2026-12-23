@@ -151,7 +151,8 @@ It carries 36, 39, RST, 34, 35, 32, 33, 26, TXD, RXD, 0, 19, 4, 3V3, GND, VBAT a
 pins in the table above, plus 3V3 and GND. 32 (screen DC), 35 (battery), 4 (backlight) and 19 (speaker amp) are
 already in use on the board.
 
-Pin numbers from the schematic (`JP1`). Which physical end is pin 1 is unconfirmed.
+Pin numbers from the schematic (`JP1`). Which of the two rows is pins 1 to 10, and which end pin 1 is at, are
+unconfirmed: the [build guide](build-guide.md#4-solder-the-buttons) finds out with a meter.
 
 | Pin | Signal | Pin | Signal |
 | --- | --- | --- | --- |
@@ -668,8 +669,10 @@ over-the-air updates.
 
 - The shopping list comes in two parts. What depends on the board (the battery's plug, the ribbon, the screws) is bought
   after it has been measured and has run the self-test.
-- The wiring drawing is made by `scripts/wiring.py` from `pins.h`, and numbers the ribbon's wires. The three ground wires
-  (3, 8 and 12) show whether the plug is on the right way, before any wire is cut.
+- The wiring drawing is made by `scripts/wiring.py` from `pins.h`. Neither the header's row of pins 1 to 10 nor pin 1's
+  end is known, and the plug goes on either way round, so it gives the ribbon's wire numbers for all four cases. Which
+  three wires are ground tells them apart, before any wire is cut; any of the four will do. The board's own boot and
+  GPIO 39 buttons check the result.
 - The tests in `tests/test_docs.py` hold the drawing, the pin tables, the shopping list and the list of sizes to measure to
   the code.
 - The first run is on a clone of the project, which has no `db/`, rather than on another `collection_dir` in the real
@@ -706,7 +709,8 @@ polarity is checked. The self-test is the firmware's test page (hold page up whi
 | The IP5306 answers over I2C, and how long it takes to switch off with `0x35` | Only some IP5306 chips have I2C. LilyGO's example comments call `0x37` the default next to the line that writes `0x35` | The self-test says whether it answers. Then on a checked battery, USB unplugged: a front button should wake it after 10 idle minutes (`0x37` works), and not after 65 (`0x35` works; that's 2 minutes for it to switch off). If it still wakes after 65, try 75 |
 | The power chip's signs that USB is in (registers `0x70` and `0x71`) | From other boards' code, not from LilyGO | With a checked battery, the self-test's battery line should end in "USB in" on USB, and not without it |
 | Battery voltage on USB without a battery | It depends on what the charger does with nothing to charge | On USB with no battery, look at the self-test's battery line. "Charge me" must not show on the home screen |
-| Which end of the header is pin 1, and whether a header is fitted | Not on the schematic | Look for the header. With everything unplugged, pin 1's end is where the second pin of one row beeps to the USB socket's shell |
+| Which row of the header is pins 1 to 10, which end pin 1 is at, and whether a header is fitted | Not on the schematic | Look for the header. With everything unplugged, one row has a single pin that beeps to the USB socket's shell: it's pin 2, 2nd from pin 1's end |
+| Which ribbon wire reaches which pin | It depends on the row above, on which way round the plug goes, and on the usual wiring of such a plug (odd wires to one row, even to the other) | The three ground wires, then the board's boot and GPIO 39 buttons: [build-guide.md](build-guide.md#4-solder-the-buttons) |
 | Button pins and wiring ([Buttons](#buttons)) | Not wired or tried yet | With everything unplugged, each front button's pin reads about 10k to GND, and beeps to 3V3 while pressed. Then each button shows in the self-test |
 | Page up's 4.7k pull-up on GPIO 39 | Read from the schematic only | With everything unplugged, measure from header pin 10 to 3V3: about 4.7k |
 | Battery voltage on GPIO 35, halved | Read from the schematic only | Measure the loose battery's voltage, plug it in (polarity checked), leave USB unplugged: the self-test should read about the same |

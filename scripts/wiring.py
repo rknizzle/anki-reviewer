@@ -39,10 +39,27 @@ def read_pins(path=PINS_H):
     return pins
 
 
-def ribbon_wire(pin):
-    """Which wire of the ribbon, counted from its marked edge, reaches a header pin when the plug is on right. The wires go
-    to the two rows in turn."""
-    return 2 * pin - 1 if pin <= 10 else 2 * (21 - pin)
+# Neither which row of the header is pins 1 to 10 nor which end pin 1 is at is known, and the plug can go on either way
+# round. That's four ways for the ribbon's wires to meet the pins: (pin 1 is at wire 1's end, pins 1 to 10 get the odd wires).
+PLUG_CASES = [(True, True), (False, False), (True, False), (False, True)]
+
+
+def ribbon_wire(pin, case):
+    """Which wire of the ribbon, counted from its marked edge, reaches a header pin in one of PLUG_CASES. The wires go to
+    the two rows in turn: 1 and 2 to the first pair of pins that are across from each other, 3 and 4 to the next."""
+    same_end, low_pins_odd = case
+    column = min(pin, 21 - pin)  # from pin 1's end, 1 to 10
+    if not same_end:
+        column = 11 - column
+    return 2 * column - 1 if (pin <= 10) == low_pins_odd else 2 * column
+
+
+def plug_cases(pins):
+    """For each of PLUG_CASES: the wires that are ground, and {name: wire} for the 8 to keep, in the header's order."""
+    used = sorted((pin, name) for name, _gpio, pin in wires(pins))
+    ground = [pin for pin, signal in HEADER.items() if signal == "GND"]
+    return [(sorted(ribbon_wire(pin, case) for pin in ground), {name: ribbon_wire(pin, case) for pin, name in used})
+            for case in PLUG_CASES]
 
 
 def header_pin(gpio):
@@ -98,7 +115,7 @@ class Drawing:
         """The label of a wire that goes back to the header."""
         self.box(x - 68, y, 136, 40, fill="#fff", stroke=WIRE[name], stroke_width=3)
         self.text(x, y + 17, f"GPIO {gpio}", 15, WIRE[name], bold=True)
-        self.text(x, y + 34, f"header pin {pin}, wire {ribbon_wire(pin)}", 13)
+        self.text(x, y + 34, f"header pin {pin}", 13)
 
     def svg(self, width, height):
         head = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
@@ -122,7 +139,7 @@ def draw_board(d, x, y):
 
 
 def draw_header(d, x0, y0, used):
-    """The header, large. Pin 1 is drawn at the left of the upper row, which is a guess: see the note below it."""
+    """The header, large. Pin 1 is drawn at the left of the upper row, and both are guesses: see the note below it."""
     step, rows = 76, (y0, y0 + 88)
     d.box(x0 - 40, y0 - 34, 9 * step + 80, 172, fill="#f5f5f5", radius=8)
     for column in range(10):
@@ -146,6 +163,35 @@ def draw_header(d, x0, y0, used):
     d.text(x0 - 58, y0 + 5, "1→", 14, bold=True)
 
 
+def draw_plug_cases(d, pins, x, y):
+    """What to check before cutting, and which wires to keep for each way the plug can turn out to be on."""
+    notes = [
+        ("Which row is pins 1 to 10, and which end pin 1 is at, are both UNCONFIRMED. So is this drawing's header.", True),
+        ("Don't go by it. Number the ribbon's wires from the marked edge, push the plug on, and with everything", False),
+        ("unplugged find the wires that beep to the USB socket's metal shell (GND). Exactly the three of one row below must.", False),
+        ("If the set is none of the four, move the plug. If it still doesn't match, stop and don't cut anything.", True),
+        ("Then mark the plug and the board, keep that row's 8 wires, and cut the other 12 off: VBAT and 5V are in them.", False),
+        ("The build guide, step 4, has one more check before you solder.", False),
+    ]
+    for number, (words, bold) in enumerate(notes):
+        d.text(x, y + 20 * number, words, 14, "#b71c1c" if bold else "#212121", anchor="start", bold=bold)
+
+    labels = {name: label for name, label, _color in FRONT} | dict(SIDE) | {"3V3": "3V3", "GND": "GND"}
+    cases = plug_cases(pins)
+    top, row, first, step = y + 122, 24, x + 186, 75
+    d.box(x, top, first - x + 8 * step, 2 * row + 4 * row + 4, fill="#fafafa", stroke="#9e9e9e")
+    d.text(x + 10, top + 34, "Ground wires that beep", 14, anchor="start", bold=True)
+    d.text(first + 4 * step, top + 17, "Then keep these wires, for", 14, bold=True)
+    for column, name in enumerate(cases[0][1]):
+        d.text(first + step * column + step / 2, top + 40, labels[name], 14, WIRE[name], bold=True)
+    for number, (ground, kept) in enumerate(cases):
+        line = top + 2 * row + row * number
+        d.line([(x, line - 4), (first + 8 * step, line - 4)], "#9e9e9e", 1)
+        d.text(x + 10, line + 14, f"{ground[0]}, {ground[1]} and {ground[2]}", 15, anchor="start", bold=True)
+        for column, wire in enumerate(kept.values()):
+            d.text(first + step * column + step / 2, line + 14, str(wire), 15)
+
+
 def draw(pins):
     d = Drawing()
     d.text(30, 36, "Wiring, seen from the back of the board with USB on top", 24, anchor="start", bold=True)
@@ -155,21 +201,11 @@ def draw(pins):
     used = {pin: name for name, _gpio, pin in wires(pins)}
     draw_board(d, 30, 108)
     draw_header(d, 400, 150, used)
-    grounds = ", ".join(str(w) for w in sorted(ribbon_wire(pin) for pin, signal in HEADER.items() if signal == "GND"))
-    kept = ", ".join(str(w) for w in sorted(ribbon_wire(pin) for pin in used))
-    notes = [
-        ("Which end is pin 1 is UNCONFIRMED. Check before you wire anything:", True),
-        ("with everything unplugged, find the header pins that beep to the USB socket's metal shell (GND).", False),
-        ("Pin 2 is 2nd from the pin 1 end, and pins 17 and 15 are 4th and 6th from it in the other row.", False),
-        ("The plug fits the wrong way round too. Count ribbon wires from the marked edge: with the plug on right,", False),
-        (f"wires {grounds} beep to the shell, and the wires next to them don't. Check before cutting any wire.", False),
-        (f"Keep wires {kept} (8 of 20). Cut the other 12 off at the plug and cover the ends: VBAT and 5V", True),
-        ("are in them.", True),
-    ]
-    for number, (words, bold) in enumerate(notes):
-        d.text(360, 318 + 20 * number, words, 14, "#b71c1c" if bold else "#212121", anchor="start", bold=bold)
+    draw_plug_cases(d, pins, 360, 318)
 
     by_name = {name: (gpio, pin) for name, gpio, pin in wires(pins)}
+
+    d.add('<g transform="translate(0 135)">')  # everything below makes room for the table
 
     # The side buttons, which switch to GND.
     d.box(30, 470, 290, 420, radius=8, fill="#fafafa", stroke="#9e9e9e")
@@ -224,7 +260,8 @@ def draw(pins):
         "The wire colors are only for reading this drawing. The front four wake the device, and go high when pressed.",
     )):
         d.text(30, 922 + 22 * number, words, 14, anchor="start")
-    return d.svg(1156, 980)
+    d.add("</g>")
+    return d.svg(1156, 1115)
 
 
 def main():

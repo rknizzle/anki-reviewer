@@ -1,4 +1,5 @@
 """The build documents agree with the code they describe."""
+import itertools
 import re
 
 from cad.params import BOUGHT, unconfirmed_sizes
@@ -32,10 +33,58 @@ def test_drawing_has_the_header_of_the_design():
     assert signals == wiring.HEADER
 
 
-def test_ribbon_wires_go_to_the_two_rows_in_turn():
-    assert sorted(wiring.ribbon_wire(pin) for pin in wiring.HEADER) == list(range(1, 21))
-    for pin in range(1, 11):  # pin and 21 - pin are across from each other
-        assert wiring.ribbon_wire(21 - pin) == wiring.ribbon_wire(pin) + 1
+def plug_positions(turned):
+    """{(row, column): wire} of a plug seen from the side of the pins it goes onto. With wire 1 at the left, the odd wires
+    are the lower row (row 1) and the even ones the upper. Turning it round is half a turn."""
+    wires_at = {((wire % 2), (wire - 1) // 2): wire for wire in range(1, 21)}
+    return {(1 - row, 9 - column) if turned else (row, column): wire for (row, column), wire in wires_at.items()}
+
+
+def header_positions(low_pins_row, pin_1_right):
+    """{pin: (row, column)} of the header, whichever row has pins 1 to 10 and whichever end pin 1 is at."""
+    positions = {}
+    for pin in wiring.HEADER:
+        column = min(pin, 21 - pin) - 1
+        positions[pin] = (low_pins_row if pin <= 10 else 1 - low_pins_row, 9 - column if pin_1_right else column)
+    return positions
+
+
+def every_way_on():
+    for low_pins_row, pin_1_right, turned in itertools.product((0, 1), (False, True), (False, True)):
+        plug = plug_positions(turned)
+        yield {pin: plug[position] for pin, position in header_positions(low_pins_row, pin_1_right).items()}
+
+
+def test_the_four_plug_cases_are_every_way_the_plug_can_be_on():
+    cases = [{pin: wiring.ribbon_wire(pin, case) for pin in wiring.HEADER} for case in wiring.PLUG_CASES]
+    for case in cases:
+        assert sorted(case.values()) == list(range(1, 21))
+        assert sum(way == case for way in every_way_on()) == 2  # turning the header and the plug together changes nothing
+    assert all(way in cases for way in every_way_on())
+
+
+def test_a_plug_that_is_off_by_some_pins_matches_no_case():
+    """The ground wires that beep are then none of the sets in the table."""
+    listed = [ground for ground, _kept in wiring.plug_cases(wiring.read_pins())]
+    assert len({tuple(ground) for ground in listed}) == 4
+    for low_pins_row, pin_1_right, turned in itertools.product((0, 1), (False, True), (False, True)):
+        header = header_positions(low_pins_row, pin_1_right)
+        plug = plug_positions(turned)
+        for down, along in itertools.product((-1, 0, 1), range(-9, 10)):
+            if (down, along) != (0, 0):
+                beeping = sorted(plug[(row - down, column - along)] for pin, (row, column) in header.items()
+                                 if wiring.HEADER[pin] == "GND" and (row - down, column - along) in plug)
+                assert beeping not in listed
+
+
+def test_guide_has_the_wire_numbers_of_pins_h():
+    labels = BUTTONS | {"3V3": "3V3", "GND": "GND"}
+    text = section(GUIDE, "4. Solder the buttons")
+    rows = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in text.splitlines()
+            if line.strip().startswith("|")]
+    names = [labels[label] for label in rows[0][1:]]
+    table = [([int(wire) for wire in row[0].split(",")], dict(zip(names, map(int, row[1:])))) for row in rows[2:]]
+    assert table == wiring.plug_cases(wiring.read_pins())
 
 
 def linked_pages(path):
