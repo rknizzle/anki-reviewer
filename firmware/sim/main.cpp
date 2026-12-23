@@ -20,13 +20,15 @@
 #include "faulty_http.h"
 #include "folder_storage.h"
 #include "screen.h"
+#include "self_test.h"
 
 namespace {
 
-const char* kHelp = R"(Usage: program --sd FOLDER [--out FOLDER] (--interactive | --script FILE | COMMAND...)
+const char* kHelp = R"(Usage: program --sd FOLDER [--out FOLDER] [--self-test] (--interactive | --script FILE | COMMAND...)
 
 The folder given with --sd is the SD card, and needs a config.txt. --out is where a PNG of every screen goes.
 The device starts as if it had just been turned on. A script has the same commands, with # for comments.
+--self-test turns it on with page up held, which opens the self-test.
 
 Buttons:        again hard good easy (all of them also flip a card), up, down, hold-down (syncs)
 Time:           wait MS (nothing really waits). The device dims after 60000 and sleeps after 180000. After 3600000 more
@@ -118,9 +120,17 @@ class Simulator {
   }
 
   void turnOn() {
+    self_test_.reset();
     clock_.now_is = core::ClockState::kUnknown;
     power_.place = {};
     start(core::Start::kTurnedOn);
+  }
+
+  // As turnOn() with page up held.
+  void selfTest() {
+    clock_.now_is = core::ClockState::kUnknown;
+    self_test_ = std::make_unique<core::SelfTest>(platform_);
+    self_test_->begin();
   }
 
   // False if there's no such command.
@@ -148,6 +158,7 @@ class Simulator {
   std::string state() const {
     static const char* const kNames[] = {"home", "front", "back", "syncing", "message"};
     std::ostringstream text;
+    if (self_test_) return "screen=self-test";
     if (!app_) return power_.off ? "screen=off" : "screen=asleep";
     const core::JournalState& journal = app_->journal();
     text << "screen=" << kNames[int(app_->screen())] << " left=" << app_->session().left() << " unsent=" << journal.unsent
@@ -159,14 +170,15 @@ class Simulator {
     return text.str();
   }
 
-  void interact() {
+  void interact(bool self_test) {
     termios before;
     tcgetattr(STDIN_FILENO, &before);
     termios raw = before;
     raw.c_lflag &= ~tcflag_t(ICANON | ECHO);
     tcsetattr(STDIN_FILENO, TCSANOW, &raw);
     buttons_.read_keys = [this] { readKeys(); };
-    turnOn();
+    if (self_test) selfTest();
+    else turnOn();
     status();
     while (!quit_) {
       if (cut_) {
@@ -199,12 +211,19 @@ class Simulator {
   }
 
   void press(core::ButtonEvent event) {
-    if (app_) buttons_.waiting.push_back(event);
+    if (app_ || self_test_) buttons_.waiting.push_back(event);
     else if (!power_.off && event.button <= core::Button::kEasy) start(core::Start::kButton);  // and that's all it does
   }
 
   // One turn of the loop, awake or not.
   void pass() {
+    if (self_test_) {
+      // Its buttons light up while they're down.
+      buttons_.pressed = buttons_.waiting.empty() ? 0 : uint8_t(1 << int(buttons_.waiting.front().button));
+      if (self_test_->loop()) return;
+      self_test_.reset();
+      return turnOn();
+    }
     if (app_) {
       app_->loop();
       return fallAsleep();
@@ -259,6 +278,7 @@ class Simulator {
   SimPower power_;
   core::Platform platform_;
   std::unique_ptr<core::App> app_;
+  std::unique_ptr<core::SelfTest> self_test_;
   int64_t slept_at_ = 0;
   bool quit_ = false, cut_ = false;
 };
@@ -272,12 +292,13 @@ int usage(const std::string& problem) {
 
 int main(int count, char** arguments) {
   std::string sd, out, script;
-  bool interactive = false;
+  bool interactive = false, self_test = false;
   std::vector<std::string> words;
   for (int i = 1; i < count; ++i) {
     std::string argument = arguments[i];
     if (argument == "--help") return fputs(kHelp, stdout), 0;
     if (argument == "--interactive") interactive = true;
+    else if (argument == "--self-test") self_test = true;
     else if (argument == "--sd" || argument == "--out" || argument == "--script") {
       if (++i == count) return usage(argument + " needs a value.");
       (argument == "--sd" ? sd : argument == "--out" ? out : script) = arguments[i];
@@ -295,9 +316,10 @@ int main(int count, char** arguments) {
 
   setvbuf(stdout, nullptr, _IOLBF, 0);
   Simulator simulator(sd, out, interactive);
-  if (interactive) return simulator.interact(), 0;
+  if (interactive) return simulator.interact(self_test), 0;
 
-  simulator.turnOn();
+  if (self_test) simulator.selfTest();
+  else simulator.turnOn();
   printf("on: %s\n", simulator.state().c_str());
   for (size_t i = 0; i < words.size(); ++i) {
     std::string name = words[i];
