@@ -43,7 +43,7 @@ _BACKUP = re.compile(r"backup-\d{4}-\d\d-\d\d-\d\d\.\d\d\.\d\d\.colpkg")
 IO_TIMEOUT_S = 20  # without a byte from AnkiWeb
 _CHECK_MEDIA_S = 0.05
 
-_FIRST_DOWNLOAD = "Stop the server and run: python -m server.ankiweb first-download"
+_FIRST_DOWNLOAD = "Stop the server and run: venv/bin/python -m server.ankiweb first-download"
 _SAFE = "Nothing was changed. See docs/ankiweb.md on the server's computer."
 _FULL_SYNCS = {
     SyncCollectionResponse.FULL_SYNC: "AnkiWeb and the server's collection can't be merged: one has to replace the "
