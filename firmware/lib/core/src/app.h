@@ -13,12 +13,24 @@ namespace core {
 
 enum class Screen { kHome, kFront, kBack, kSyncing, kMessage };
 
+// Why the device is starting.
+enum class Start {
+  kTurnedOn,
+  kButton,  // a front button woke it from sleep
+  kTimer,   // it has slept for kOffAfterMs
+};
+
+// Without a press for this long it dims, and then sleeps. After that long asleep, it lets the power chip turn it off.
+constexpr uint32_t kDimAfterMs = 60 * 1000, kSleepAfterMs = 3 * 60 * 1000, kOffAfterMs = 60 * 60 * 1000;
+
 class App : private SyncObserver {
  public:
   explicit App(Platform& platform) : platform_(platform), journal_(platform.storage) {}
 
-  void begin();  // once, after turning on
-  void loop();   // over and over: handles one button press, if there is one. A sync happens inside it
+  // Once, first. `place` is what Power::sleep() was given, if it's waking up.
+  void begin(Start start = Start::kTurnedOn, const Place& place = {});
+  // Over and over: handles one button press, or dims and sleeps if there hasn't been one. A sync happens inside it.
+  void loop();
 
   // For the simulator and the tests.
   Screen screen() const { return screen_; }
@@ -32,9 +44,13 @@ class App : private SyncObserver {
   enum class After { kHome, kReload, kSaveAgain };  // what a button does on a message
 
   bool reload();
+  void rest();
+  Place place() const;
+  // The only copy of an answer is in memory, where neither sleep nor turning off would leave it.
+  bool unsaved() const { return screen_ == Screen::kMessage && after_ == After::kSaveAgain; }
   void goHome();
   void showHome();
-  void showCard();
+  void showCard(const Place* place = nullptr);  // the next card, or where it was before it slept
   void showPage();
   void turnPage(int by);
   void rate(int rating);
@@ -60,7 +76,7 @@ class App : private SyncObserver {
   std::string message_;
   CardPages pages_;
   size_t page_ = 0;
-  uint32_t shown_at_ = 0, flipped_at_ = 0;
+  uint32_t shown_at_ = 0, flipped_at_ = 0, pressed_at_ = 0;
 
   Review answer_;  // the one being saved
   bool cancelled_ = false;

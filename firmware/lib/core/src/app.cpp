@@ -1,5 +1,8 @@
 #include "app.h"
 
+#include <algorithm>
+
+#include "battery.h"
 #include "draw.h"
 #include "hash.h"
 
@@ -8,6 +11,7 @@ namespace {
 
 constexpr uint32_t kIgnoreAfterFlipMs = 300;  // so that a double press can't rate the card
 constexpr int kMiddle = kScreenWidth / 2;
+constexpr const char* kChargeMe = "Charge me";
 
 void clear(Display& display) { display.fill(0, 0, kScreenWidth, kScreenHeight, kWhite); }
 
@@ -32,9 +36,42 @@ std::string lastSync(int64_t age_ms, bool exact) {
 
 }  // namespace
 
-void App::begin() {
-  if (reload()) goHome();
-  else showStorageProblem(After::kReload);
+void App::begin(Start start, const Place& place) {
+  Power& power = platform_.power;
+  if (start == Start::kTimer) {
+    // Everything that has to be kept is on the SD card, or it wouldn't have slept. A front button still wakes it until
+    // the power chip turns it off.
+    power.keepOn(false);
+    return power.sleep(place, 0);
+  }
+  power.keepOn(true);  // also after waking up, when it may just have been told the opposite
+  pressed_at_ = platform_.clock.ticks();
+  if (!reload()) showStorageProblem(After::kReload);
+  else if (start == Start::kButton && session_.current() && session_.current()->id == place.card_id) showCard(&place);
+  else goHome();
+  power.setLight(Light::kFull);
+}
+
+// Nobody has pressed anything.
+void App::rest() {
+  uint32_t idle = platform_.clock.ticks() - pressed_at_;
+  if (idle >= kSleepAfterMs && !unsaved()) {
+    platform_.power.setLight(Light::kOff);
+    platform_.power.sleep(place(), kOffAfterMs);
+  } else if (idle >= kDimAfterMs) {
+    platform_.power.setLight(Light::kDim);
+  }
+}
+
+Place App::place() const {
+  Place place = {};
+  if (screen_ != Screen::kFront && screen_ != Screen::kBack) return place;
+  place.card_id = session_.current()->id;
+  // Up to the last press. What came after it was the wait for sleep.
+  place.looked_ms = uint32_t(std::max(int32_t(pressed_at_ - shown_at_), int32_t(0)));
+  place.page = uint16_t(page_);
+  place.back = screen_ == Screen::kBack;
+  return place;
 }
 
 // Works everything out again from what's on the SD card.
@@ -68,15 +105,17 @@ bool App::reload() {
 
 void App::loop() {
   ButtonEvent event;
-  if (!platform_.buttons.next(event)) return;
-  if (event.held) {
+  if (!platform_.buttons.next(event)) return rest();
+  pressed_at_ = platform_.clock.ticks();
+  platform_.power.setLight(Light::kFull);
+  if (!event.held) {
+    press(event.button);
+  } else if (event.button == Button::kPageDown) {
     // An answer that isn't on the SD card yet comes first.
-    if (event.button != Button::kPageDown) return;
-    if (screen_ == Screen::kMessage && after_ == After::kSaveAgain) press(Button::kGood);
+    if (unsaved()) press(Button::kGood);
     else runSync();
-    return;
+    pressed_at_ = platform_.clock.ticks();  // a sync can take longer than it stays awake
   }
-  press(event.button);
 }
 
 void App::press(Button button) {
@@ -109,7 +148,7 @@ void App::press(Button button) {
 
 // Reviewing
 
-void App::showCard() {
+void App::showCard(const Place* place) {
   const Card* card = session_.current();
   if (!card) return goHome();
   Checked checked = readPages(platform_.storage, journal_.state().slot, *card, pages_);
@@ -117,10 +156,11 @@ void App::showCard() {
   if (checked == Checked::kBad) {
     return showMessage("Can't show this card", "Its file on the SD card is damaged. Hold page down to sync for new cards.", After::kHome);
   }
-  screen_ = Screen::kFront;
-  page_ = 0;
-  shown_at_ = platform_.clock.ticks();
+  screen_ = place && place->back ? Screen::kBack : Screen::kFront;
+  page_ = place ? std::min<size_t>(place->page, pages() - 1) : 0;
+  shown_at_ = platform_.clock.ticks() - (place ? place->looked_ms : 0);
   showPage();
+  flipped_at_ = platform_.clock.ticks();
 }
 
 void App::showPage() {
@@ -168,8 +208,8 @@ void App::save() {
 // Syncing
 
 void App::runSync() {
-  if (platform_.power.tooLowToSync()) {
-    return showMessage("Charge me", "The battery is too low to sync. Your answers are safe.", After::kHome);
+  if (tooLowToSync(platform_.power.battery())) {
+    return showMessage(kChargeMe, "The battery is too low to sync. Your answers are safe.", After::kHome);
   }
   // Everything again, because it may be a different SD card by now, or another config.txt.
   if (!reload()) return showStorageProblem(After::kReload);
@@ -230,8 +270,11 @@ void App::showHome() {
   const JournalState& state = journal_.state();
   const size_t left = session_.left();
   clear(display);
-  int battery = platform_.power.batteryPercent();
-  if (battery >= 0) drawText(display, kSmallFont, kScreenWidth - 14, 10, "Battery " + std::to_string(battery) + "%", kQuiet, Align::kRight);
+  Battery battery = platform_.power.battery();
+  const bool low = tooLowToSync(battery);
+  int percent = batteryPercent(battery.millivolts);
+  std::string charge = low ? kChargeMe : percent < 0 ? "" : "Battery " + std::to_string(percent) + "%";
+  drawText(display, kSmallFont, kScreenWidth - 14, 10, charge, low ? kAgainColor : kQuiet, Align::kRight);
 
   std::string title, detail;
   if (left) {

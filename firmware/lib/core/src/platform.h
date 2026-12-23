@@ -121,16 +121,40 @@ struct ButtonEvent {
 class Buttons {
  public:
   virtual ~Buttons() = default;
-  virtual bool next(ButtonEvent& event) = 0;  // the oldest press not yet reported, debounced. Doesn't wait
+  // The oldest press not yet reported, debounced. Doesn't wait. A button that was already down when the device started,
+  // such as the one that woke it, isn't reported until it's let go and pressed again.
+  virtual bool next(ButtonEvent& event) = 0;
+  virtual uint8_t down() = 0;  // the ones that are down now, those too: bit n is Button(n). For the self-test
 };
 
 // Power
 
+struct Battery {
+  int millivolts;  // the battery's own voltage, averaged
+  bool charging;   // the power chip says that USB is charging it, or that it's full
+};
+
+enum class Light { kOff, kDim, kFull };
+
+// Where the device was when it went to sleep. It's kept in memory that lasts through deep sleep, so it's plain data.
+struct Place {
+  int64_t card_id;     // 0: no card was showing
+  uint32_t looked_ms;  // how long the card had been looked at
+  uint16_t page;
+  bool back;
+};
+
 class Power {
  public:
   virtual ~Power() = default;
-  virtual int batteryPercent() = 0;  // -1 if unknown
-  virtual bool tooLowToSync() = 0;
+  virtual Battery battery() = 0;
+  virtual bool chipAnswers() = 0;
+  virtual void setLight(Light light) = 0;
+  // Whether the power chip has to stay on when the device uses next to nothing, or may turn everything off.
+  virtual void keepOn(bool keep) = 0;
+  // Sleeps until a front button is pressed or, if wake_after_ms isn't 0, for that long. On the T4 this doesn't return:
+  // the chip starts again, and App::begin() is told why and given the place.
+  virtual void sleep(const Place& place, uint32_t wake_after_ms) = 0;
 };
 
 struct Platform {

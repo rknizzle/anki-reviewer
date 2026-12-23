@@ -67,16 +67,20 @@ void Sha256::add(const uint8_t* data, size_t size) {
   }
 }
 
-std::string Sha256::hex() {
+void Sha256::digest(uint8_t (&bytes)[32]) {
   uint64_t bits = total_ * 8;
   const uint8_t one = 0x80, zero = 0;
   add(&one, 1);
   while (buffered_ != 56) add(&zero, 1);
-  uint8_t end[32];
-  for (int i = 0; i < 8; ++i) end[i] = uint8_t(bits >> (56 - 8 * i));
-  add(end, 8);
-  for (int i = 0; i < 32; ++i) end[i] = uint8_t(state_[i / 4] >> (24 - 8 * (i % 4)));
-  return toHex(end, 32);
+  for (int i = 0; i < 8; ++i) bytes[i] = uint8_t(bits >> (56 - 8 * i));
+  add(bytes, 8);
+  for (int i = 0; i < 32; ++i) bytes[i] = uint8_t(state_[i / 4] >> (24 - 8 * (i % 4)));
+}
+
+std::string Sha256::hex() {
+  uint8_t bytes[32];
+  digest(bytes);
+  return toHex(bytes, sizeof bytes);
 }
 
 std::string toHex(const uint8_t* data, size_t size) {

@@ -2,5 +2,6 @@
   "name": "core",
   "version": "0.1.0",
   "description": "What the handheld does, without the hardware",
+  "build": {"flags": "-Wall -Wextra"},
   "dependencies": [{"name": "ArduinoJson", "owner": "bblanchon", "version": "7.4.3"}, {"name": "tjpgd"}]
 }

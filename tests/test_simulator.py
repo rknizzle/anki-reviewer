@@ -217,6 +217,32 @@ def test_the_power_goes_at_every_write_of_a_sync(anki, simulator, fake_renderer,
     assert write > 15
 
 
+def test_it_sleeps_and_wakes_on_the_same_card_and_later_turns_off(anki, simulator):
+    cards = [anki.add_review_card(front=f"Card {number}<br>" * 20) for number in range(2)]
+    asleep = {"screen": "asleep", "message": ""}
+    states = simulator.run("hold-down", "good", "down", "wait 70000", "wait 120000", "up", "good", "good", "wait 500", "good")
+    assert [state.get("light") for state in states[3:6]] == ["full", "dim", None]
+    assert states[5:7] == [asleep, asleep]  # page up can't wake it
+    assert states[7] == states[3]  # the same page of the same card, and the press that woke it did nothing else
+    assert (states[8]["screen"], states[-1]["unsent"]) == ("back", "1")
+
+    hour = 3600000
+    states = simulator.run("good", "wait 200000", f"wait {hour - 60000}", f"wait {hour}", "good", "power-button")
+    assert [state["screen"] for state in states[2:]] == ["asleep", "asleep", "off", "off", "home"]
+    assert (states[-1]["left"], states[-1]["unsent"]) == ("1", "1")
+    state = simulator.run("hold-down")[-1]
+    assert (state["left"], state["unsent"], state["message"]) == ("1", "0", "")
+    assert sorted(len(anki.revlog(card)) for card in cards) == [0, 1]
+
+
+def test_an_answer_that_is_not_saved_keeps_it_awake(anki, simulator):
+    anki.add_review_card()
+    simulator.run("hold-down")
+    states = simulator.run("good", "good", "wait 500", "sd-remove", "good", "wait 9000000", "sd-insert", "good", "wait 200000")
+    assert "isn't saved" in states[6]["message"] and states[6]["light"] == "dim"
+    assert (states[8]["screen"], states[8]["unsent"], states[9]["screen"]) == ("home", "1", "asleep")
+
+
 def test_a_full_and_a_missing_card_say_so(anki, simulator):
     anki.add_review_card()
     simulator.run("hold-down")

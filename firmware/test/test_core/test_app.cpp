@@ -151,13 +151,20 @@ TEST_CASE("problems with the settings are shown and nothing is sent") {
   CHECK(world.app->screen() == Screen::kHome);
 }
 
-TEST_CASE("a low battery refuses to sync") {
+TEST_CASE("a low battery refuses to sync, unless USB is in") {
   World world;
   world.boot();
-  world.power.low = true;
+  world.power.now = {3390, false};
   world.sync();
   CHECK(world.app->screen() == Screen::kMessage);
   CHECK(world.server.requests.empty());
+  world.good();
+  for (Battery battery : {Battery{3390, true}, Battery{0, false}}) {
+    size_t before = world.server.requests.size();
+    world.power.now = battery;
+    world.sync();
+    CHECK(world.server.requests.size() > before);
+  }
 }
 
 TEST_CASE("a bundle with no cards") {
@@ -549,7 +556,9 @@ static void runEverything(World& world) {
   world.display.decode = false;
   world.boot();
   world.syncOnce();
-  world.review(3);
+  world.review(2);
+  world.nap();
+  world.review(1);
   world.server.break_pack_after = 0;  // the upload works and the download doesn't
   world.syncOnce();
   world.review(3);

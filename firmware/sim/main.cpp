@@ -29,10 +29,11 @@ The folder given with --sd is the SD card, and needs a config.txt. --out is wher
 The device starts as if it had just been turned on. A script has the same commands, with # for comments.
 
 Buttons:        again hard good easy (all of them also flip a card), up, down, hold-down (syncs)
-Time:           wait MS (nothing really waits)
-Power:          power-cut, or cut-at-write N: the power goes halfway through the Nth write to the SD card from now.
+Time:           wait MS (nothing really waits). The device dims after 60000 and sleeps after 180000. After 3600000 more
+                it turns off, and then only power-button turns it on. A front button wakes it from sleep
+Power:          power-button (starts it again), power-cut, or cut-at-write N: the power goes halfway through the Nth write to the SD card from now.
                 The program then ends with exit code 9. Run it again with the same folder to turn it back on.
-                battery N (percent. Under 5 it won't sync)
+                battery MV (millivolts. Under 3400 it won't sync, and 0 is no battery), usb-in, usb-out
 Network:        offline, online
                 lose-reply (the next upload arrives, but its reply doesn't)
                 break-download N (the next download of the cards stops after N bytes)
@@ -52,11 +53,12 @@ struct SimClock : core::Clock {
   bool hurry = false;
   core::ClockState now_is = core::ClockState::kUnknown;
 
-  uint32_t ticks() override { return uint32_t(realMs() + skipped); }
+  int64_t elapsed() const { return realMs() + skipped; }
+  uint32_t ticks() override { return uint32_t(elapsed()); }
   // A script asks the server ten times as often. Only `wait` moves the time on, so that it never gets ahead of the
   // server's by itself.
   void sleep(uint32_t ms) override { usleep(ms * (hurry ? 100 : 1000)); }
-  int64_t now() override { return realMs() + skipped + offset; }
+  int64_t now() override { return elapsed() + offset; }
   core::ClockState state() override { return now_is; }
   void set(int64_t now_ms, core::ClockState state) override {
     offset += now_ms - now();
@@ -80,12 +82,25 @@ struct SimButtons : core::Buttons {
     waiting.pop_front();
     return true;
   }
+  uint8_t pressed = 0;
+  uint8_t down() override { return pressed; }
 };
 
+// The battery, the light, and a power chip that turns everything off after half a minute asleep, if it's allowed to.
+// Nobody knows yet how long the real one takes.
 struct SimPower : core::Power {
-  int percent = 80;
-  int batteryPercent() override { return percent; }
-  bool tooLowToSync() override { return percent < 5; }
+  static constexpr int64_t kTurnsOffAfterMs = 30000;
+  core::Battery now = {3900, false};
+  core::Light light = core::Light::kOff;
+  bool kept_on = false, asleep = false, off = false;
+  core::Place place = {};
+  uint32_t wake_after_ms = 0;
+
+  core::Battery battery() override { return now; }
+  bool chipAnswers() override { return true; }
+  void setLight(core::Light new_light) override { light = new_light; }
+  void keepOn(bool keep) override { kept_on = keep; }
+  void sleep(const core::Place& where, uint32_t ms) override { asleep = true, place = where, wake_after_ms = ms; }
 };
 
 const std::map<std::string, core::Button> kButtons = {{"again", core::Button::kAgain}, {"hard", core::Button::kHard},
@@ -104,19 +119,19 @@ class Simulator {
 
   void turnOn() {
     clock_.now_is = core::ClockState::kUnknown;
-    buttons_.waiting.clear();
-    app_ = std::make_unique<core::App>(platform_);
-    app_->begin();
+    power_.place = {};
+    start(core::Start::kTurnedOn);
   }
 
   // False if there's no such command.
   bool run(const std::string& name, int64_t number) {
     auto button = kButtons.find(name);
-    if (button != kButtons.end()) buttons_.waiting.push_back({button->second, false});
-    else if (name == "hold-down") buttons_.waiting.push_back({core::Button::kPageDown, true});
-    else if (name == "wait") clock_.skipped += number;
-    else if (name == "power-cut") turnOn();
-    else if (name == "battery") power_.percent = int(number);
+    if (button != kButtons.end()) press({button->second, false});
+    else if (name == "hold-down") press({core::Button::kPageDown, true});
+    else if (name == "wait") wait(number);
+    else if (name == "power-cut" || name == "power-button") turnOn();
+    else if (name == "battery") power_.now.millivolts = int(number);
+    else if (name == "usb-in" || name == "usb-out") power_.now.charging = name == "usb-in";
     else if (name == "cut-at-write") storage_.cut_at_write = int(number);
     else if (name == "offline" || name == "online") http_.offline = name == "offline";
     else if (name == "lose-reply") http_.lose_reply = true;
@@ -126,16 +141,17 @@ class Simulator {
     else if (name == "sd-remove" || name == "sd-insert") storage_.removed = name == "sd-remove";
     else if (name == "sd-full" || name == "sd-ok") storage_.full = name == "sd-full";
     else return false;
-    while (!buttons_.waiting.empty()) app_->loop();
+    while (!buttons_.waiting.empty()) pass();
     return true;
   }
 
   std::string state() const {
     static const char* const kNames[] = {"home", "front", "back", "syncing", "message"};
     std::ostringstream text;
+    if (!app_) return power_.off ? "screen=off" : "screen=asleep";
     const core::JournalState& journal = app_->journal();
     text << "screen=" << kNames[int(app_->screen())] << " left=" << app_->session().left() << " unsent=" << journal.unsent
-         << " bundle=" << (journal.bundle_id.empty() ? "-" : journal.bundle_id);
+         << " bundle=" << (journal.bundle_id.empty() ? "-" : journal.bundle_id) << " light=" << (power_.light == core::Light::kDim ? "dim" : "full");
     if (app_->screen() == core::Screen::kFront || app_->screen() == core::Screen::kBack) {
       text << " card=" << app_->session().current()->id << " page=" << app_->page() + 1 << "/" << app_->pages();
     }
@@ -158,16 +174,55 @@ class Simulator {
         turnOn();
         status();
       }
-      core::Screen screen = app_->screen();
-      size_t page = app_->page();
-      app_->loop();
-      if (screen != app_->screen() || page != app_->page()) status();
+      const std::string before = state();
+      pass();
+      if (before != state()) status();
       usleep(20000);
     }
     tcsetattr(STDIN_FILENO, TCSANOW, &before);
   }
 
  private:
+  void start(core::Start start) {
+    power_.asleep = power_.off = false;
+    buttons_.waiting.clear();
+    app_ = std::make_unique<core::App>(platform_);
+    app_->begin(start, core::Place(power_.place));
+    fallAsleep();
+  }
+
+  // On the T4, sleeping doesn't return, and what was in memory is gone.
+  void fallAsleep() {
+    if (!power_.asleep) return;
+    app_.reset();
+    slept_at_ = clock_.elapsed();
+  }
+
+  void press(core::ButtonEvent event) {
+    if (app_) buttons_.waiting.push_back(event);
+    else if (!power_.off && event.button <= core::Button::kEasy) start(core::Start::kButton);  // and that's all it does
+  }
+
+  // One turn of the loop, awake or not.
+  void pass() {
+    if (app_) {
+      app_->loop();
+      return fallAsleep();
+    }
+    if (buttons_.read_keys) buttons_.read_keys();
+    if (app_) return;  // that woke it
+    const int64_t asleep = clock_.elapsed() - slept_at_;
+    if (!power_.off && power_.wake_after_ms && asleep >= power_.wake_after_ms) start(core::Start::kTimer);
+    else if (!power_.kept_on && asleep >= SimPower::kTurnsOffAfterMs) power_.off = true;
+  }
+
+  void wait(int64_t ms) {
+    for (int64_t step; ms > 0; ms -= step) {
+      clock_.skipped += step = std::min<int64_t>(ms, 1000);
+      pass();
+    }
+  }
+
   void status() {
     printf("%s%s%s\r\n1 2 3 4: again hard good easy   u d: page   s: sync   o: on/offline   r: SD card   c: cut power   q: quit\r\n",
            state().c_str(), http_.offline ? "  OFFLINE" : "", storage_.removed ? "  NO SD CARD" : "");
@@ -186,8 +241,8 @@ class Simulator {
       if (text == "\x1b[B") text = "d";
       for (char key : text) {
         size_t button = std::string("1234ud").find(key);
-        if (button != std::string::npos) buttons_.waiting.push_back({core::Button(button), false});
-        else if (key == 's') buttons_.waiting.push_back({core::Button::kPageDown, true});
+        if (button != std::string::npos) press({core::Button(button), false});
+        else if (key == 's') press({core::Button::kPageDown, true});
         else if (key == 'c') cut_ = true;
         else if (key == 'o') http_.offline = !http_.offline, status();
         else if (key == 'r') storage_.removed = !storage_.removed, status();
@@ -204,6 +259,7 @@ class Simulator {
   SimPower power_;
   core::Platform platform_;
   std::unique_ptr<core::App> app_;
+  int64_t slept_at_ = 0;
   bool quit_ = false, cut_ = false;
 };
 

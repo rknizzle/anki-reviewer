@@ -177,6 +177,8 @@ struct FakeButtons : core::Buttons {
     waiting.pop_front();
     return true;
   }
+  uint8_t pressed = 0;
+  uint8_t down() override { return pressed; }
 };
 
 struct FakeDisplay : core::Display {
@@ -200,9 +202,17 @@ struct FakeDisplay : core::Display {
 };
 
 struct FakePower : core::Power {
-  bool low = false;
-  int batteryPercent() override { return 80; }
-  bool tooLowToSync() override { return low; }
+  core::Battery now = {3900, false};
+  core::Light light = core::Light::kOff;
+  bool answers = true, kept_on = false, asleep = false;
+  core::Place place = {};
+  uint32_t wake_after_ms = 0;
+  int sleeps = 0;
+  core::Battery battery() override { return now; }
+  bool chipAnswers() override { return answers; }
+  void setLight(core::Light new_light) override { light = new_light; }
+  void keepOn(bool keep) override { kept_on = keep; }
+  void sleep(const core::Place& where, uint32_t ms) override { asleep = true, place = where, wake_after_ms = ms, ++sleeps; }
 };
 
 // The server and Anki behind it, as the protocol in docs/design.md describes them.
@@ -437,6 +447,7 @@ struct World {
   void turnedOff() {
     ++cuts;
     app.reset();
+    power.asleep = false;
     buttons.waiting.clear();
     clock.losePower();
     storage.turnOn();
@@ -458,6 +469,28 @@ struct World {
     buttons.waiting.push_back({button, held});
     clock.real_ms += 1000;
     app->loop();
+  }
+  // Nobody touches it for this long. If it falls asleep, everything in memory is gone, as on the T4.
+  void leave(int64_t ms) {
+    for (int64_t step; ms > 0; ms -= step) {
+      step = std::min<int64_t>(ms, 1000);
+      clock.real_ms += step;
+      if (app) app->loop();
+      else if (power.wake_after_ms && clock.real_ms - slept_at >= power.wake_after_ms) wake(core::Start::kTimer);
+      if (app && power.asleep) app.reset(), slept_at = clock.real_ms;
+    }
+  }
+  void wake(core::Start start = core::Start::kButton) {
+    REQUIRE(power.asleep);
+    power.asleep = false;
+    app = std::make_unique<core::App>(platform);
+    app->begin(start, core::Place(power.place));
+  }
+  int64_t slept_at = 0;
+  void nap() {
+    if (!app) boot();
+    leave(200000);
+    if (!app) survives([&] { wake(); });
   }
   void good() { press(core::Button::kGood); }
   void sync() { press(core::Button::kPageDown, true); }

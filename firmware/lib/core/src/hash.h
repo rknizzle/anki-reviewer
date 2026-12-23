@@ -12,7 +12,9 @@ uint32_t crc32(const void* data, size_t size, uint32_t crc = 0);
 class Sha256 {
  public:
   void add(const uint8_t* data, size_t size);
-  std::string hex();  // 64 lowercase digits. Call it once, at the end
+  // One of these, once, at the end. hex() is 64 lowercase digits.
+  void digest(uint8_t (&bytes)[32]);
+  std::string hex();
 
  private:
   void block(const uint8_t* data);
