@@ -1,6 +1,6 @@
 # The factory's settings for this repo. Tickets live in the factory's own store, project ANKI (`factory ticket`).
 
-# Ruff, the server's tests and the firmware's tests, at the same time.
+# Ruff, the server's tests, the case's tests and the firmware's tests, at the same time.
 check = "python3 scripts/check.py"
 default_branch = "main"
 
@@ -10,4 +10,4 @@ key = "ANKI"
 
 [worktrees]
 # db/ is deliberately not copied from the main checkout: it's the user's real Anki collection (see AGENTS.md).
-setup = "uv venv --python 3.9 venv && uv pip install --python venv/bin/python -r requirements.txt pytest pytest-xdist && venv/bin/playwright install chromium && pio pkg install -d firmware"
+setup = "uv venv --python 3.9 venv && uv pip install --python venv/bin/python -r requirements.txt pytest pytest-xdist && venv/bin/playwright install chromium && pio pkg install -d firmware && uv sync --project cad --locked"

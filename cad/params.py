@@ -319,7 +319,7 @@ BOUGHT = [
            "2 for the board, 4 for the buttons' perfboard, 4 for the carrier"),
     Bought("foam_tape", "Double-sided foam tape, 0.5 mm thick, 5 to 10 mm wide", 1, "about 20 cm",
            "Round the screen, and under the battery"),
-    Bought("pla", "PLA, 1.75 mm: white, red, blue-gray, green and light blue", 1, "about 60 g of white, 1 g of each other",
+    Bought("pla", "PLA, 1.75 mm: white, red, blue-gray, green and light blue", 1, "about 80 g of white, 1 g of each other",
            "A sample pack has the colors"),
     Bought("sd_card", "microSD card, 32 GB or less", 1, "15 x 11 x 1 mm", "Holds the cards and the settings"),
 ]

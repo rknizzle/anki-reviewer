@@ -136,7 +136,7 @@ def wires(p):
     side = join([
         block(side_x + 0.3, side_x + 1.0, p.side_down + 2, turn, p.side_deep - 1, p.side_deep + 1),
         block(end, side_x + 1.0, turn - 1.5, turn, p.side_deep - 1, p.side_deep + 1),
-        block(end, end + 2, turn - 1.5, turn + 4.2, p.side_deep - 1.4, p.side_deep + 0.4),
+        block(end, end + 2, turn - 1.5, turn + 4.2, joints - 0.35, max(p.side_deep, joints + 1.4)),
     ])  # fmt: skip
     return [
         ("ribbon", Pos(p.x(p.header_x), 0, 0) * ribbon, "#8d8f96"),

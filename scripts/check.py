@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parent.parent
 PARTS = {
     "ruff": ["uvx", "ruff@0.17.8", "check", "--select", "E9,F63,F7,F82", "."],
     "pytest": ["venv/bin/python", "-W", "ignore", "-m", "pytest", "-q", "-n", "4", "--dist", "worksteal"],
+    # Without slicing: `-m slicing` does that
+    "case": ["cad/.venv/bin/python", "-m", "pytest", "-c", "cad/pyproject.toml", "-q", "-n", "2", "--dist", "worksteal", "cad/tests"],
     "firmware tests": ["pio", "test", "-d", "firmware", "-e", "native"],
     # In a build folder of its own, because PlatformIO empties the whole folder when the project's settings change.
     "T4 firmware": ["env", f"PLATFORMIO_BUILD_DIR={ROOT}/firmware/.pio/build-for-check", "pio", "run", "-d", "firmware", "-e", "t4"],

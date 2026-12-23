@@ -3,36 +3,54 @@
 A piece is (name, shape, color), as in bought.py. The model has x to the right, y up and z toward the viewer.
 """
 
+from pathlib import Path
+
 import numpy as np
 import pyvista as pv
 import trimesh
+from PIL import Image, ImageDraw, ImageFont
 
+from .assembly import FLEXIBLE, STEPS, first_word
 from .bought import bought_parts
 from .meshes import solid, to_mesh
 from .parts import COLORS
 
-COARSE = 0.05
 BACKGROUND = "#dfe3e8"
 
 
 def pieces_of(p, shapes):
     """Name -> (mesh, color), of the printed parts and the bought ones."""
-    pieces = {name: (to_mesh(shape, COARSE), COLORS[name]) for name, shape in shapes.items()}
+    pieces = {name: (to_mesh(shape), COLORS[name]) for name, shape in shapes.items()}
     for i, (name, shape, color) in enumerate(bought_parts(p)):
-        pieces[f"{name} #{i}"] = (to_mesh(shape, COARSE), color)
+        pieces[f"{name} #{i}"] = (to_mesh(shape), color)
     return pieces
 
 
-def pick(pieces, *starts):
-    """The pieces whose names start with one of these."""
-    return {name: piece for name, piece in pieces.items() if name.startswith(starts)}
+# How far each step's pieces move in the exploded picture, along x, y and z. In the order they go in, front to back
+APART = {
+    "front caps": (0, 0, 24),
+    "plunger": (0, 20, 0),
+    "side caps": (20, 0, 0),
+    "side buttons": (0, 0, -34),
+    "front buttons": (0, 0, -34),
+    "board": (0, 0, -34),
+    "ribbon plug": (0, 0, -50),
+    "carrier": (0, 0, -62),
+    "battery": (0, 0, -84),
+    "back shell": (0, 0, -100),
+}
 
 
-def moved(pieces, move):
+def pulled_apart(pieces):
+    """The assembly as an exploded view, without the wires. Screws move further, to show where they go in."""
+    move = {word: APART[step.name] for step in STEPS for word in step.parts}
     made = {}
     for name, (mesh, color) in pieces.items():
+        word = first_word(name)
+        if word in FLEXIBLE:
+            continue
         mesh = mesh.copy()
-        mesh.apply_translation(move)
+        mesh.apply_translation(np.add(move.get(word, (0, 0, 0)), (0, 0, -14 if word.startswith("screw") else 0)))
         made[name] = (mesh, color)
     return made
 
@@ -55,27 +73,42 @@ def draw(path, pieces, toward, up=(0, 1, 0), size=(1400, 1400), labels=()):
 
     plotter = pv.Plotter(off_screen=True, window_size=list(size), lighting="none")
     plotter.set_background(BACKGROUND)
-    for direction, strength in ((toward * 3 + up - right, 0.62), (toward * 2 + right * 2 - up * 0.5, 0.22)):
+    for direction, strength in ((toward * 3 + up - right, 0.68), (toward * 2 + right * 2 - up * 0.5, 0.22)):
         plotter.add_light(pv.Light(position=tuple(direction * 1000), intensity=strength, light_type="scene light"))
     for mesh, color in pieces.values():
-        plotter.add_mesh(pv.wrap(mesh), color=color, ambient=0.34, diffuse=0.85)
+        plotter.add_mesh(pv.wrap(mesh), color=color, ambient=0.4, diffuse=0.85)
         edges = pv.wrap(mesh).extract_feature_edges(30, boundary_edges=False, manifold_edges=False, non_manifold_edges=False)
         if edges.n_cells:
             plotter.add_mesh(edges, color="#5a5f66", line_width=1.2, lighting=False)
-    if labels:
-        plotter.add_point_labels(
-            np.array([point for _, point in labels]), [text for text, _ in labels], font_size=24, text_color="black", point_size=10,
-            point_color="#111111", shape_color="white", shape_opacity=0.85, always_visible=True, render_points_as_spheres=True,
-        )  # fmt: skip
 
     # Fit everything, with a margin
-    points = np.vstack([mesh.vertices for mesh, _ in pieces.values()] + [np.array([point for _, point in labels]).reshape(-1, 3)])
+    points = np.vstack([mesh.vertices for mesh, _ in pieces.values()])
     across, along = points @ right, points @ up
     middle = right * (across.min() + across.max()) / 2 + up * (along.min() + along.max()) / 2 + toward * (points @ toward).mean()
+    scale = max(np.ptp(along) / size[1], np.ptp(across) / size[0]) * 1.06  # mm for each pixel
     plotter.enable_parallel_projection()
     plotter.camera_position = [tuple(middle + toward * 600), tuple(middle), tuple(up)]
-    plotter.camera.parallel_scale = max(np.ptp(along), np.ptp(across) * size[1] / size[0]) / 2 * 1.06
+    plotter.camera.parallel_scale = scale * size[1] / 2
     plotter.renderer.ResetCameraClippingRange()
     plotter.enable_anti_aliasing("ssaa")
-    plotter.screenshot(str(path))
+    image = Image.fromarray(plotter.screenshot(return_img=True))
     plotter.close()
+
+    pen, font = ImageDraw.Draw(image), ImageFont.load_default(24)
+    for text, point in labels:
+        x, y = size[0] / 2 + (point - middle) @ right / scale, size[1] / 2 - (point - middle) @ up / scale
+        half = pen.textlength(text, font) / 2 + 12
+        x = min(max(x, half), size[0] - half)
+        left, top, end, bottom = pen.textbbox((x, y), text, font, anchor="mm")
+        pen.rounded_rectangle((left - 7, top - 5, end + 7, bottom + 5), 5, fill="white", outline="#5a5f66")
+        pen.text((x, y), text, "black", font, anchor="mm")
+    if not looks_the_same(path, image):
+        image.save(path, optimize=True)
+
+
+def looks_the_same(path, image):
+    """The renderer rounds a few pixels up or down by one shade from run to run. That's no reason to change a file."""
+    if not Path(path).exists():
+        return False
+    old, new = np.asarray(Image.open(path).convert("RGB"), dtype=int), np.asarray(image.convert("RGB"), dtype=int)
+    return old.shape == new.shape and abs(old - new).max() <= 2
