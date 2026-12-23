@@ -270,10 +270,10 @@ Only when step 7 worked.
 3. **Quit Anki, and copy your collection somewhere safe before anything else.** In Anki, File > Export, "Anki collection
    package", with media. If `db` in this folder already holds a collection, copy that too:
    `cp -Rp db ~/anki-collection-backup`.
-4. Follow [ankiweb.md](ankiweb.md#turning-it-on), every step in order. It turns on syncing with AnkiWeb, or downloads
+4. **If you use FSRS**, read [this](ankiweb.md#if-you-use-fsrs) first: sync on the day you review.
+5. Follow [ankiweb.md](ankiweb.md#turning-it-on), every step in order. It turns on syncing with AnkiWeb, or downloads
    your collection from it, starts this server, has you put **this server's** access key in `config.txt` and download
    your own cards, and then check one review on your phone. Syncing with the real AnkiWeb has never been tried.
-5. **If you use FSRS**, read [this](ankiweb.md#if-you-use-fsrs) first: sync on the day you review.
 
 ## If something's wrong
 
