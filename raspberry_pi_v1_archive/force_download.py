@@ -2,6 +2,7 @@ import os
 import sys
 import json
 import traceback
+import time
 from anki.collection import Collection
 from anki.sync import SyncOutput
 
@@ -37,57 +38,69 @@ def force_download():
 
         print("✅ Login successful.")
         
-        # --- STEP 1: Handshake / Get Endpoint ---
-        print("Performing initial sync handshake...")
+        # --- STEP 1: Server State ---
+        print("Fetching sync status...")
+        # We don't need detailed output here, just establishing the connection state
         output = col.sync_collection(auth, True)
         
-        # Check for Endpoint Redirect (CRITICAL)
+        # Handle Redirects
         if output.new_endpoint:
-            print(f"⚠️ Server requested redirect to: {output.new_endpoint}")
+            print(f"Server requested redirect to: {output.new_endpoint}")
             auth.endpoint = output.new_endpoint
-            
-            # We might need to re-run sync_collection to get the USN now that we have the right server
-            print("Re-trying sync handshake on new endpoint...")
-            output = col.sync_collection(auth, True)
-            
-        print(f"Sync Required State: {output.required}")
         
-        if output.required == SyncOutput.NO_CHANGES:
-            print("✅ Collection is already in sync.")
-            return
+        # Try to find USN
+        server_usn = getattr(output, 'server_usn', 0)
+        if server_usn == 0:
+             # Fallback check
+             try:
+                 status = col.sync_status(auth)
+                 server_usn = getattr(status, 'server_usn', 0)
+             except:
+                 pass
 
-        # --- STEP 2: Execute Download ---
-        print("⏳ STARTING DOWNLOAD...")
-        
+        # --- STEP 2: Force Database Download ---
+        print("⏳ STARTING DATABASE DOWNLOAD...")
         col.backend.abort_sync()
-        
-        # Now that we have the correct endpoint in 'auth', we can try the download
-        # We use 0 for server_usn as a "Fresh Download" request
+
         if hasattr(col, 'full_upload_or_download'):
             col.full_upload_or_download(
                 auth=auth, 
-                server_usn=0, 
+                server_usn=server_usn, 
                 upload=False
             )
             print("✅ Database download complete.")
             
-            # Reload
-            print("Re-opening collection...")
+            # Reload collection to see new data
             col.close()
             col = Collection(COLLECTION_PATH)
-            print(f"Collection re-opened. Deck count: {len(col.decks.all_names_and_ids())}")
-            
         else:
             print("❌ Method 'full_upload_or_download' not found.")
             return
 
-        # --- STEP 3: Media ---
-        print("⏳ Downloading Media...")
+        # --- STEP 3: Media Sync (WITH WAIT LOOP) ---
+        print("⏳ Starting Media Download (This runs in background)...")
         col.sync_media(auth)
+        
+        # Loop until media sync is finished
+        while True:
+            # Check status
+            status = col.media_sync_status()
+            
+            # Status usually has 'active', 'progress', 'total' fields
+            # We print it to see progress
+            sys.stdout.write(f"\rStatus: {status}")
+            sys.stdout.flush()
+            
+            if not status.active:
+                print("\nMedia sync finished!")
+                break
+                
+            time.sleep(1)
+            
         print("✅ Media sync complete.")
 
     except Exception as e:
-        print(f"❌ Error: {e}")
+        print(f"\n❌ Error: {e}")
         traceback.print_exc()
     finally:
         col.close()

@@ -10,10 +10,10 @@ BUTTON_MAP = {
     19: (uinput.KEY_UP, 'ArrowUp', 'Scroll Up'),
     13: (uinput.KEY_DOWN, 'ArrowDown', 'Scroll Down'),
     6:  (uinput.KEY_ENTER, 'Enter', 'Show Answer/Select'),
-    5:  (uinput.KEY_Q, 'Q', 'Again (1)'),
-    25: (uinput.KEY_W, 'W', 'Hard (2)'),
-    24: (uinput.KEY_E, 'E', 'Good (3)'),
-    23: (uinput.KEY_R, 'R', 'Easy (4)'),
+    #5:  (uinput.KEY_Q, 'Q', 'Again (1)'),
+    #25: (uinput.KEY_W, 'W', 'Hard (2)'),
+    #24: (uinput.KEY_E, 'E', 'Good (3)'),
+    #23: (uinput.KEY_R, 'R', 'Easy (4)'),
 }
 
 # --- 2. Setup ---

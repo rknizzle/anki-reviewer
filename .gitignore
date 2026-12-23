@@ -1,0 +1,20 @@
+# AnkiWeb login
+anki_credentials.json
+
+# Personal Anki collections, media and backups
+db/
+db2/
+db-backup/
+*.anki2
+*.anki2-*
+
+# Generated card images
+export_output/
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+.DS_Store

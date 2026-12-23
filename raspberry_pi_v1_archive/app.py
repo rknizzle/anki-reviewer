@@ -8,6 +8,7 @@ from flask import Flask, render_template
 from flask_socketio import SocketIO, emit
 from anki.collection import Collection
 from anki.sync import SyncOutput
+from anki.errors import BackendError
 
 # --- PATH CONFIGURATION ---
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -41,20 +42,86 @@ socketio = SocketIO(app, cors_allowed_origins="*")
 col = None
 current_card = None
 
-def wait_for_media_sync():
-    """Blocks until background media sync is finished."""
-    print("Waiting for media sync to complete...")
-    while True:
-        status = col.media_sync_status()
-        # Print progress to terminal (overwrite line)
-        sys.stdout.write(f"\rMedia Status: {status}")
-        sys.stdout.flush()
-        
-        if not status.active:
-            print("\nMedia sync finished!")
-            break
-        time.sleep(1)
+# --- SYNC LOGIC ---
+def get_creds():
+    if os.path.exists(CREDS_PATH):
+        with open(CREDS_PATH, 'r') as f:
+            return json.load(f)
+    return None
 
+def handle_sync_error(e):
+    """Parses sync errors and returns a user-friendly message."""
+    error_msg = str(e)
+    if "email address needs to be (re)confirmed" in error_msg:
+        print("\n" + "!"*60)
+        print("ACTION REQUIRED: AnkiWeb requires email confirmation.")
+        print("Please log in to https://ankiweb.net in a browser to fix this.")
+        print("!"*60 + "\n")
+        return "Sync Failed: Please log in to ankiweb.net to confirm your email."
+    return f"Error: {error_msg}"
+
+def perform_sync():
+    """Runtime sync initiated by user."""
+    global col
+    print("Starting runtime sync...")
+    
+    creds = get_creds()
+    if not creds:
+        return "No credentials found."
+
+    try:
+        # 1. Save current progress before syncing
+        col.save()
+        
+        # 2. Login
+        auth = col.sync_login(creds['username'], creds['password'], None)
+        if not auth:
+            return "Auth failed."
+            
+        # 3. Handshake / Sync
+        output = col.sync_collection(auth, True)
+        
+        if output.new_endpoint:
+            auth.endpoint = output.new_endpoint
+            output = col.sync_collection(auth, True)
+            
+        if output.required == SyncOutput.NO_CHANGES:
+            col.sync_media(auth)
+            return "Success: No changes."
+            
+        elif output.required == SyncOutput.FULL_SYNC:
+            print("Full sync required. Downloading from server...")
+            col.backend.abort_sync()
+            
+            # Find USN
+            server_usn = getattr(output, 'server_usn', 0)
+            if server_usn == 0:
+                 try:
+                     status = col.sync_status(auth)
+                     server_usn = getattr(status, 'server_usn', 0)
+                 except:
+                     pass
+            
+            if hasattr(col, 'full_upload_or_download'):
+                col.full_upload_or_download(
+                    auth=auth, 
+                    server_usn=server_usn, 
+                    upload=False # Download
+                )
+                # Must reload after full download
+                col.close()
+                col = Collection(COLLECTION_PATH)
+            else:
+                return "Error: Library mismatch."
+        
+        # 4. Media
+        col.sync_media(auth)
+        return "Sync Complete."
+
+    except Exception as e:
+        return handle_sync_error(e)
+
+# --- BOOTSTRAP SYNC (ON STARTUP) ---
 def sync_with_ankiweb(user, pw, is_new_db=False):
     """
     Performs sync logic handling redirects and full-sync requirements.
@@ -87,7 +154,6 @@ def sync_with_ankiweb(user, pw, is_new_db=False):
         print(f"Sync Required State: {output.required}")
 
         # 3. Check Sync State
-        # We force full sync if this is a fresh DB, because incremental sync might be confused by empty state
         if output.required == SyncOutput.FULL_SYNC or output.required == 3 or is_new_db:
             print("Full Sync Required (or Fresh DB). Starting Download...")
             
@@ -116,8 +182,6 @@ def sync_with_ankiweb(user, pw, is_new_db=False):
                 
                 print("Syncing Media...")
                 col.sync_media(auth)
-                wait_for_media_sync()
-                
                 return True # Signal that we need a reload
             else:
                 print("Error: Anki library missing full_upload_or_download method.")
@@ -126,19 +190,16 @@ def sync_with_ankiweb(user, pw, is_new_db=False):
         elif output.required == SyncOutput.NO_CHANGES:
             print("Collection is already in sync.")
             col.sync_media(auth)
-            wait_for_media_sync()
             return False
             
         else:
-            # Normal incremental sync happened
+            # Normal incremental sync
             print("Incremental sync complete.")
             col.sync_media(auth)
-            wait_for_media_sync()
             return False
 
     except Exception as e:
-        print(f"Sync process failed: {e}")
-        traceback.print_exc()
+        handle_sync_error(e)
         return False
 
 def init_anki():
@@ -174,6 +235,7 @@ def init_anki():
                     col = Collection(COLLECTION_PATH)
                     print(f"Collection re-opened. Deck count: {len(col.decks.all_names_and_ids())}")
                 elif new_db_created:
+                     # Double check if we have decks now
                      if len(col.decks.all_names_and_ids()) > 1:
                          print("New DB created and synced successfully (via incremental).")
                      else:
@@ -233,6 +295,8 @@ def answer_card(rating):
     if current_card:
         col.sched.answerCard(current_card, rating)
         current_card = None
+        # Auto-save every answer to prevent data loss on crash
+        col.save()
         return True
     return False
 
@@ -268,6 +332,18 @@ def handle_action(data):
         rating = int(data.get('value'))
         answer_card(rating)
         emit('update_card', get_next_card())
+
+    elif action == 'sync':
+        # Emit status to show spinner
+        emit('sync_status', {'status': 'started'})
+        
+        # Run sync (blocking)
+        result = perform_sync()
+        print(f"Sync Result: {result}")
+        
+        # Refresh decks and hide spinner
+        emit('sync_status', {'status': 'complete', 'message': result})
+        emit('show_decks', get_decks())
 
 # --- CLEANUP ---
 def close_db():
