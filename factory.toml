@@ -1,0 +1,14 @@
+# The factory's settings for this repo. Tickets live in the factory's own store, project ANKI (`factory ticket`).
+
+# There are no tests yet: this catches syntax errors, undefined names, and a server that doesn't import.
+check = "uvx ruff@0.17.8 check --select E9,F63,F7,F82 . && venv/bin/python -W ignore -c 'import sync_server'"
+default_branch = "main"
+
+[tracker]
+kind = "factory"
+key = "ANKI"
+
+[worktrees]
+# requirements.txt doesn't list playwright or pillow, which sync_server.py imports. db/ is deliberately not
+# copied from the main checkout: it's the user's real Anki collection (see AGENTS.md).
+setup = "uv venv --python 3.9 venv && uv pip install --python venv/bin/python -r requirements.txt playwright pillow && venv/bin/playwright install chromium"
