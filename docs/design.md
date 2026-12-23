@@ -2,8 +2,7 @@
 
 A pocket Anki reviewer: a LilyGO T4 V1.3 in a 3D printed case with four colored rating buttons under the screen.
 This file is what the server, firmware, simulator, case and guides have to agree on. It describes the design, and
-not all of it is built yet: until the server is rebuilt, `sync_server.py` still has the old endpoints listed in
-[AGENTS.md](../AGENTS.md).
+not all of it is built yet: [AGENTS.md](../AGENTS.md) says what is.
 
 ## The design now
 
@@ -184,7 +183,8 @@ Request:
 | `time_exact` | boolean | `false` if the device didn't know the time and estimated it |
 | `time_taken_ms` | integer, ms, 0 or more | How long the answer took |
 
-The server keeps the time it gives Anki no later than now and no earlier than when the bundle was made.
+The server keeps the time it gives Anki no later than now and no earlier than when the bundle was made. How it
+applies each review is under [Applying reviews](#applying-reviews).
 
 Reply 200, with one result for each review, in the same order:
 
@@ -287,18 +287,43 @@ decode progressive ones). Without `Range`: 200 and the whole pack. With `Range: 
    download breaks. Otherwise don't download a new one.
 4. Switch to the new bundle only after the pack's SHA-256 matches. The old one stays usable until then.
 
+## Applying reviews
+
+The server's own records are in `handheld.sqlite3`, next to the collection. Rows are never deleted.
+
+| Table | What it holds |
+| --- | --- |
+| `reviews` | One row for every review a device sent, whatever became of it: what the device sent, the time given to Anki, `state` (`pending`, `applied`, `skipped` or `rejected`), `reason` and `revlog_id`, the ID of its row in Anki's history |
+| `bundles` | When each bundle's cards were chosen |
+| `bundle_cards` | Which cards each bundle held, and each card's newest review at that moment |
+
+- **Once only.** A review is saved as `pending` before Anki is touched, and gets its final state after. If the
+  server stops in between, the review is still `pending` when it's sent again, and the server first looks for it in
+  Anki's history. All of this happens while the collection is open, so two uploads can't overlap.
+- **Reviewed elsewhere** means the card has a review in Anki's history that is newer than the bundle's record and
+  isn't in the server's own records. Entries that aren't reviews don't count: a due date changed by hand, or an
+  answer in a cramming deck that doesn't reschedule.
+- **Late answers.** Anki counts the next due date from the day the answer reaches it. If the card is now a review
+  card, the server sets its due date to count from the day it was answered instead, using Anki's own start of the
+  day. Two things stay slightly off: the interval itself can be a little long, because Anki works it out as if the
+  card had been answered today, and a card still in learning steps of a day or more is due that much later.
+- **Leeches.** If a failed answer makes Anki suspend the card as a leech, the device's later answers for it are
+  `skipped` as `suspended`, since Anki wouldn't have shown it again either.
+
 ## Files
 
 | Path | What it is |
 | --- | --- |
 | `sync_server.py` | How the server is started |
 | `server/` | The server's code |
+| `server_config.json` | The server's settings and access key, made on first start. Not in git; `server_config.example.json` is |
+| `bundle_cache/` | The last 3 bundles. Not in git, and safe to delete while the server is stopped |
 | `tests/` | The server's tests |
 | `firmware/` | PlatformIO project: `lib/core` (device logic, no Arduino code), `src` (the T4), `sim` (the simulator) |
 | `cad/` | The case, in build123d, as its own uv project |
 | `docs/` | This file and the guides |
 
-`server/`, `tests/`, `firmware/` and `cad/` are added by later tickets.
+`firmware/` and `cad/` are added by later tickets.
 
 ## Decisions
 
@@ -340,6 +365,24 @@ over-the-air updates.
   `rejected` reasons `bad_rating` and `unknown_bundle`, complete the lists in the protocol.
 - A `limit` outside 1 to 200, or more than 200 reviews in one upload, is `bad_request` rather than trimmed.
 - A failed bundle's `error` is an error code, not a sentence.
+
+### ANKI-3 (2026-12-23): downloads and uploads
+
+- The rules under [Applying reviews](#applying-reviews), including that hand-changed due dates and cramming answers
+  don't count as reviews done elsewhere: skipping loses the device's answer for good.
+- Late learning cards keep Anki's own due date. Only review cards are corrected.
+- `POST /api/v1/bundles` opens the collection briefly, to answer `collection_busy` at once. The cards are chosen
+  afterwards in the background, so a bundle can still fail with `collection_busy`.
+- A card is left out of a bundle, with a line in the server's log, if Anki can't render it, its front is blank or
+  the browser can't draw it. If that leaves no cards, or the browser dies, the bundle fails, so the device keeps
+  the one it has. A missing media file doesn't leave a card out: it shows as it does in Anki.
+- Pictures, styles and fonts that a card links to on the web are loaded, as in Anki. Nothing else is.
+- Every request without the right key is 401, even for an address that doesn't exist. A wrong method is
+  `not_found`.
+- If the `decks` setting lists a deck and one of its subdecks, the subdeck's own entry is ignored, so the parent's
+  limits hold.
+- A card in a cramming deck that doesn't reschedule has `steps_left` and `fail_steps` of 1, because Anki sends it
+  home after one pass and a second would be a real review.
 
 ## Unconfirmed
 

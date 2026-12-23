@@ -8,8 +8,8 @@ them, reviews them offline and sends the answers back.
 server talk, the file layout and the decisions so far. If you change one of its decisions, update its Decisions
 section, and the sections it affects, in the same PR.
 
-It isn't all built yet. Today there is only `sync_server.py`: it renders due cards for download and takes reviews
-back, with the old endpoints below rather than the protocol in the design doc.
+It isn't all built yet. Today there is only the server: it makes bundles of today's cards for download and applies
+reviews, following the protocol in the design doc.
 
 ## Never touch the real collection
 
@@ -18,17 +18,26 @@ They are gitignored and can't be recovered from git.
 
 - Work in a worktree, where `db/` doesn't exist, and seed a throwaway collection (below).
 - Never copy, symlink, edit or delete the main checkout's `db/`, `db2/` or `db-backup/`, and don't start the
-  server or run the scripts there: `POST /api/upload_log` changes card scheduling for good.
-- Never read, print or commit `anki_credentials.json` (the AnkiWeb login). The GitHub repo is public.
+  server or run the scripts there: `POST /api/v1/reviews` changes card scheduling for good.
+- Never read, print or commit `anki_credentials.json` (the AnkiWeb login), or commit `server_config.json` (the
+  server's access key). The GitHub repo is public.
 
 ## Stack
 
-- Python 3.9 in `venv/`, Flask, the official `anki` package, Playwright (headless Chromium) and Pillow.
+- Python 3.9 in `venv/`, Flask served by waitress, the official `anki` package, Playwright (headless Chromium),
+  Pillow and pytest.
 - No frontend app, database migrations, CI or deploy.
 
 | Path | What it is |
 | --- | --- |
-| `sync_server.py` | The current app |
+| `sync_server.py` | Starts the server |
+| `server/app.py` | The HTTP endpoints and the access key check |
+| `server/config.py` | Settings, from `server_config.json` |
+| `server/collection.py` | Opens the collection. Everything that needs it goes through here |
+| `server/queue.py` | Chooses today's cards |
+| `server/bundles.py`, `server/render.py` | Make bundles in the background; turn a card into pictures |
+| `server/reviews.py`, `server/ledger.py` | Apply an upload exactly once; the records that make that possible |
+| `tests/` | pytest tests, on temporary collections |
 | `docs/` | The design doc and drawings |
 | `exporter_poc.py` | The proof of concept it grew from; renders one due card to `export_output/` |
 | `verify_scheduling.py` | Rates two due cards in a copy of the collection and prints the scheduling change |
@@ -36,11 +45,12 @@ They are gitignored and can't be recovered from git.
 | `raspberry_pi_v1_archive/` | The old Raspberry Pi app. Archived: don't change it unless a ticket says to |
 | `context.md` | Hardware and design notes for the Raspberry Pi version; it predates the ESP32 server |
 
-`sync_server.py` endpoints:
+Endpoints, all under `/api/v1/` and all needing `Authorization: Bearer <key>`. Their fields and errors are in the
+[Protocol](docs/design.md#protocol) section of the design doc:
 
-- `GET /api/get_bundle?limit=20`: a zip of the due cards' image slices plus `schedule.json`
-- `POST /api/upload_log`: a JSON list of `{"card_id", "rating" (1-4), "time_taken_ms"}`
-- `GET /internal/render_card?id=<card id>&side=front|back`: the card's HTML, which Playwright screenshots
+- `GET status`
+- `POST reviews`
+- `POST bundles`, then `GET bundles/<id>`, `bundles/<id>/manifest` and `bundles/<id>/pack`
 
 ## Commands
 
@@ -48,24 +58,27 @@ Factory worktrees are set up already (`[worktrees] setup` in `factory.toml`). By
 
 ```sh
 uv venv --python 3.9 venv
-uv pip install --python venv/bin/python -r requirements.txt playwright pillow
+uv pip install --python venv/bin/python -r requirements.txt pytest
 venv/bin/playwright install chromium
 ```
 
 Check, which must pass before a PR:
 
 ```sh
-uvx ruff@0.17.8 check --select E9,F63,F7,F82 . && venv/bin/python -W ignore -c 'import sync_server'
+uvx ruff@0.17.8 check --select E9,F63,F7,F82 . && venv/bin/python -W ignore -m pytest -q
 ```
 
 Ruff's default rules report existing problems. Don't fix those in an unrelated ticket.
 
 ## Testing
 
-There is no test suite, and the check only proves that the code parses and the server imports. For a change to
-`sync_server.py`, run the server as below and call the endpoints you changed. A ticket that adds tests should
-use pytest with a temporary collection, and add pytest to `check` in `factory.toml`.
-`raspberry_pi_v1_archive/test_anki.py` is a script, not a test.
+The tests in `tests/` make a new collection in a temporary folder each time: use the `anki`, `device` and
+`record_bundle` fixtures in `tests/conftest.py`, and never open a collection anywhere else. `fake_renderer` skips the
+browser, for tests that aren't about pictures. A change to what an endpoint does also needs a try on a running
+server, as below. `raspberry_pi_v1_archive/test_anki.py` is a script, not a test.
+
+Two traps in the `anki` package: import `anki.collection` before any other `anki` module (`server/__init__.py` does),
+and don't answer cards in the same opening of the collection that built the study queue.
 
 ## Running the server
 
@@ -94,31 +107,33 @@ From the root of a worktree, never the main checkout.
    PY
    ```
 
-2. Check that port 3345 is free (`nc -z 127.0.0.1 3345` fails), then start the server in the background:
+2. The port is 3345 unless `server_config.json` says otherwise. If something else has it (`nc -z 127.0.0.1 3345`
+   succeeds), don't stop it, since it may be the user's own server. Pick another port:
 
    ```sh
-   venv/bin/python -W ignore -m flask --app sync_server run --port 3345
+   test -e server_config.json || echo '{"port": 3399}' > server_config.json
    ```
 
-   `get_bundle` only works on 3345, because the port is hardcoded in the URLs it renders. If 3345 is taken,
-   wait: it may be another worktree or the user's own server, so don't stop it. The other two endpoints work on
-   any `--port`. Don't use `python sync_server.py`: it listens on the whole network with Flask's debugger on.
-
-3. It's ready when this prints a status code. 500 is expected, since there is no card 0:
+3. Start the server in the background. The first time, it makes an access key, saves it in `server_config.json` and
+   prints it. It listens on the whole network, so stop it when you're done:
 
    ```sh
-   curl -s -o /dev/null -w '%{http_code}\n' 'http://127.0.0.1:3345/internal/render_card?id=0&side=front'
+   venv/bin/python -W ignore sync_server.py
    ```
 
-4. Try it, with a card id from step 1. There is no login.
+4. Try it, with the port from step 2:
 
    ```sh
-   curl -s -o "$TMPDIR/bundle.zip" 'http://127.0.0.1:3345/api/get_bundle?limit=2' && unzip -l "$TMPDIR/bundle.zip"
-   curl -s -H 'Content-Type: application/json' -d '[{"card_id": <id>, "rating": 3}]' http://127.0.0.1:3345/api/upload_log
+   KEY=$(venv/bin/python -c 'import json; print(json.load(open("server_config.json"))["access_key"])')
+   api() { curl -s -H "Authorization: Bearer $KEY" "http://127.0.0.1:3399/api/v1/$1" "${@:2}"; }
+   api status
+   api bundles -d '{"limit": 20}'          # prints a bundle_id
+   api bundles/<bundle_id>                 # until it says ready
+   api bundles/<bundle_id>/manifest
+   api bundles/<bundle_id>/pack -o "$TMPDIR/pack.bin"
    ```
 
-   For a change to how cards look, open the `render_card` URL in a browser at 320x240, and look at the JPEGs in
-   the zip.
+   For a change to how cards look, cut the pages out of the pack with the manifest's offsets and look at them.
 
 5. Stop the server process you started. To seed again, first run `test -f .git && rm -rf db`. The `test` keeps
    it from deleting the real collection in the main checkout.
@@ -127,11 +142,13 @@ From the root of a worktree, never the main checkout.
 
 Rate a ticket `risk:high` if it changes:
 
-- Writes to the collection: `upload_log`, or anything else that calls `answerCard`. A bug corrupts the user's
-  review history.
+- Writes to the collection: `server/reviews.py`, or anything else that answers or changes a card. A bug corrupts
+  the user's review history. Never write to `revlog` directly.
+- The records in `handheld.sqlite3` (`server/ledger.py`): a wrong row counts a review twice or loses it. The device
+  deletes a review on any of the four statuses, so a wrong `skipped` or `rejected` loses an answer for good.
 - AnkiWeb sync or credentials: a full sync overwrites one side with the other.
-- Network exposure: the endpoints have no authentication, and running `sync_server.py` directly listens on
-  `0.0.0.0` with `debug=True`.
+- Network exposure: the server listens on `0.0.0.0`. The access key check in `server/app.py` covers every request,
+  nothing serves media files, and Flask's debugger must never be on.
 - Anything that deletes, moves or replaces files in `db/`, `db2/` or `db-backup/`.
 
 ## Commit style
