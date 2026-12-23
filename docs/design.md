@@ -446,7 +446,7 @@ browser: it covers occlusions, fits the width and measures. `server/render.py` d
 | --- | --- |
 | `sync_server.py` | How the server is started |
 | `server/` | The server's code |
-| `server_config.json` | The server's settings and access key, made on first start. Not in git |
+| `server_config.json` | The server's settings and access key, made on first start. Not in git; `server_config.example.json` is |
 | `ankiweb_login.json` | The AnkiWeb login key, readable only by the user. Not in git |
 | `handheld.sqlite3`, `handheld-backups/` | Next to the collection: the server's records, and its daily backups. Not in git |
 | `bundle_cache/` | The last 3 bundles. Not in git, and safe to delete while the server is stopped |
