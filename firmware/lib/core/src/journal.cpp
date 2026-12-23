@@ -83,13 +83,12 @@ bool Journal::readLines(char name, const std::function<bool(Line&, int)>& each, 
     if (!good) return true;
     Line line = split(raw, seal);
     if (line.fields.size() < fieldCount(line.type)) return true;
-    ++count;
     if (line.type == kUnsent || line.type == kSent) {
       // The same review twice in a row: the first time, the SD card said it had failed.
       if (line.fields[0] == last_review) return true;
       last_review = line.fields[0];
     }
-    return each(line, count);
+    return each(line, ++count);
   };
 
   uint8_t part[256];

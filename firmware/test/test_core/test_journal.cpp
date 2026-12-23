@@ -170,6 +170,25 @@ TEST_CASE("only answers since the clock was lost are corrected") {
   CHECK(reviews[2].answered_at_ms == makeReview(3).answered_at_ms);
 }
 
+TEST_CASE("a review that was added twice doesn't hide a lost clock") {
+  FakeStorage storage;
+  Journal journal(storage);
+  REQUIRE(journal.load());
+  REQUIRE(journal.useBundle("b1", 'a', 1));
+  REQUIRE(journal.add(makeReview(1)));
+  REQUIRE(journal.add(makeReview(1)));  // the first time, the SD card said it had failed
+  REQUIRE(journal.load());
+  REQUIRE(journal.clockLost(5));
+  REQUIRE(journal.add(makeReview(2, "b1", false)));
+  REQUIRE(journal.correctTimes(1000));
+  CHECK(journal.state().estimated == 0);
+  std::vector<Review> reviews;
+  REQUIRE(journal.unsent(10, reviews));
+  REQUIRE(reviews.size() == 2);
+  CHECK(reviews[1].answered_at_ms == makeReview(2).answered_at_ms + 1000);
+  CHECK(reviews[1].time_exact);
+}
+
 TEST_CASE("a download only counts until something is answered") {
   FakeStorage storage;
   Journal journal(storage);
