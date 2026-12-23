@@ -307,6 +307,9 @@ The server's own records are in `handheld.sqlite3`, next to the collection. Rows
   card, the server sets its due date to count from the day it was answered instead, using Anki's own start of the
   day. Two things stay slightly off: the interval itself can be a little long, because Anki works it out as if the
   card had been answered today, and a card still in learning steps of a day or more is due that much later.
+- **Daily limits.** Anki counts every answer against today's new and review limits, whenever it was given. If it was
+  given on an earlier day, the server takes back what it added, for the deck and its parents, so a late upload
+  doesn't use up today's cards. Answers given today still count.
 - **Leeches.** If a failed answer makes Anki suspend the card as a leech, the device's later answers for it are
   `skipped` as `suspended`, since Anki wouldn't have shown it again either.
 
@@ -371,6 +374,11 @@ over-the-air updates.
 - The rules under [Applying reviews](#applying-reviews), including that hand-changed due dates and cramming answers
   don't count as reviews done elsewhere: skipping loses the device's answer for good.
 - Late learning cards keep Anki's own due date. Only review cards are corrected.
+- Answers from an earlier day don't count against today's limits. The server measures what each one added to its
+  deck's counts and takes back exactly that. For a card in a filtered deck, that's the filtered deck.
+- If the server stops between Anki's write and that correction, the answer stays in today's counts until the day
+  ends, so there may be a card fewer that day. The review itself still counts once. Closing that gap would take
+  another state in the server's records, which isn't worth it.
 - `POST /api/v1/bundles` opens the collection briefly, to answer `collection_busy` at once. The cards are chosen
   afterwards in the background, so a bundle can still fail with `collection_busy`.
 - A card is left out of a bundle, with a line in the server's log, if Anki can't render it, its front is blank or

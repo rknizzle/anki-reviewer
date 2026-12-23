@@ -220,6 +220,130 @@ def test_an_upload_3_days_late_counts_from_the_day_it_was_answered(anki, device,
     assert anki.card(failed_first).due == today - 3 + 1
 
 
+# Today's limits
+
+
+def _limit(anki, deck_name, new, reviews):
+    with anki.open() as col:
+        conf = col.decks.add_config(deck_name)
+        conf["new"]["perDay"], conf["rev"]["perDay"] = new, reviews
+        col.decks.update_config(conf)
+        deck = col.decks.get(col.decks.id(deck_name))
+        deck["conf"] = conf["id"]
+        col.decks.save(deck)
+
+
+def _studied_today(anki, *deck_names):
+    """[(new, reviews)] for each deck."""
+    with anki.open() as col:
+        counts = [col._backend.counts_for_deck_today(col.decks.id_for_name(name)) for name in deck_names]
+        return [(count.new, count.review) for count in counts]
+
+
+def test_late_new_cards_leave_the_days_new_cards_alone(anki, device, record_bundle, fake_renderer):
+    _limit(anki, "A", 3, 100)
+    cards = [anki.add_new_card("A", f"n{i}") for i in range(8)]
+    record_bundle(cards[:3], days_ago=2)
+    at = now_ms() - DAY_MS
+
+    # Both learning steps of each card.
+    answers = [review(card, 3, answered_at_ms=at + i) for i, card in enumerate(cards[:3] * 2)]
+    assert device.upload(*answers) == [("applied", None)] * 6
+
+    assert [anki.card(card).type for card in cards[:3]] == [2, 2, 2]
+    kinds = [anki.card(int(card["card_id"])).type for card in device.make_bundle()["cards"]]
+    assert kinds.count(0) == 3
+
+
+def test_late_reviews_leave_the_days_reviews_alone(anki, device, record_bundle, fake_renderer):
+    _limit(anki, "A", 0, 3)
+    cards = [anki.add_review_card("A", f"r{i}") for i in range(8)]
+    record_bundle(cards[:3], days_ago=2)
+    at = now_ms() - DAY_MS
+
+    # The first is failed, then passed.
+    late = [review(cards[0], 1, answered_at_ms=at)]
+    late += [review(card, 3, answered_at_ms=at + 1000) for card in cards[:3]]
+    assert device.upload(*late) == [("applied", None)] * 4
+
+    sent = {int(card["card_id"]) for card in device.make_bundle()["cards"]}
+    # The failed card's new interval is a day, so it's due again today.
+    assert len(sent) == 3 and not sent & set(cards[1:3])
+
+
+def test_late_answers_in_a_subdeck_leave_its_parents_limits_alone(anki, device, record_bundle, fake_renderer):
+    _limit(anki, "A", 2, 3)
+    _limit(anki, "A::Sub", 50, 50)
+    new = [anki.add_new_card("A::Sub", f"n{i}") for i in range(6)]
+    due = [anki.add_review_card("A::Sub", f"r{i}") for i in range(8)]
+
+    def kinds():
+        found = [anki.card(int(card["card_id"])).type for card in device.make_bundle()["cards"]]
+        return found.count(0), found.count(2)
+
+    untouched = kinds()
+    assert sum(untouched) == 3
+    record_bundle(new[:2] + due[:3], days_ago=2)
+    at = now_ms() - DAY_MS
+    late = [review(card, 4, answered_at_ms=at + i) for i, card in enumerate(new[:2] + due[:3])]
+    assert device.upload(*late) == [("applied", None)] * 5
+
+    assert _studied_today(anki, "A", "A::Sub") == [(0, 0), (0, 0)]
+    assert kinds() == untouched
+
+
+def test_only_the_late_answers_come_off_todays_counts(anki, device, record_bundle):
+    new = [anki.add_new_card("A::Sub", f"n{i}") for i in range(3)]
+    due = [anki.add_review_card("A::Sub", f"r{i}") for i in range(3)]
+    in_anki = [anki.add_new_card("A::Sub", "x"), anki.add_review_card("A", "y")]
+    record_bundle(new + due, days_ago=2)
+    for card in in_anki:
+        anki.answer(card, 3)
+    assert _studied_today(anki, "A", "A::Sub") == [(1, 1), (1, 0)]
+
+    late = now_ms() - DAY_MS
+    device.upload(*[review(card, 3, answered_at_ms=late) for card in new[:2] + due[:2]])
+    assert _studied_today(anki, "A", "A::Sub") == [(1, 1), (1, 0)]
+
+    # Answers given today do count.
+    device.upload(review(new[2], 3), review(due[2], 3))
+    assert _studied_today(anki, "A", "A::Sub") == [(2, 2), (2, 1)]
+
+
+@pytest.mark.parametrize("reschedule", [True, False])
+def test_a_late_answer_in_a_filtered_deck_comes_off_that_decks_counts(anki, device, record_bundle, reschedule):
+    cards = [anki.add_new_card("A", "n"), anki.add_review_card("A", "r")]
+    anki.answer(anki.add_review_card("A", "today"), 3)
+    with anki.open() as col:
+        deck = col.sched.get_or_create_filtered_deck(0)
+        deck.name = "Filtered"
+        deck.config.reschedule = reschedule
+        deck.config.search_terms[0].search = f"cid:{cards[0]},{cards[1]}"
+        col.sched.add_or_update_filtered_deck(deck)
+    record_bundle(cards, days_ago=2)
+
+    late = now_ms() - DAY_MS
+    assert device.upload(*[review(card, 3, answered_at_ms=late) for card in cards]) == [("applied", None)] * 2
+
+    assert _studied_today(anki, "A", "Filtered") == [(0, 1), (0, 0)]
+
+
+def test_a_crash_before_the_counts_are_corrected_still_counts_the_answer_once(
+    anki, device, record_bundle, monkeypatch
+):
+    card = anki.add_review_card("A")
+    record_bundle([card], days_ago=4)
+    answer = review(card, answered_at_ms=now_ms() - 3 * DAY_MS)
+    _fail_once(monkeypatch, reviews_module, "_uncount_today")
+    assert device.post("/api/v1/reviews", {"device_id": "t4-1", "reviews": [answer]}).status_code == 500
+
+    assert device.upload(answer) == [("applied", None)]
+    assert len(anki.revlog(card)) == 1
+    assert anki.card(card).due == anki.today() - 3 + anki.card(card).ivl
+    # Off by one until tomorrow, on the side of fewer cards.
+    assert _studied_today(anki, "A") == [(0, 1)]
+
+
 def test_ankis_day_starts_at_the_rollover_hour(anki):
     def at(day, hour, minute):
         return int(datetime.datetime(2026, 6, day, hour, minute).timestamp() * 1000)

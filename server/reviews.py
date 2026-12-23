@@ -14,6 +14,7 @@ from anki.collection import Collection
 from anki.consts import CARD_TYPE_REV, QUEUE_TYPE_REV, QUEUE_TYPE_SUSPENDED
 from anki.errors import NotFoundError
 from anki.scheduler.v3 import CardAnswer
+from anki.scheduler_pb2 import CountsForDeckTodayResponse
 
 from server.collection import open_collection
 from server.errors import BadRequest
@@ -205,10 +206,28 @@ def _answer(col: Collection, card: Card, record: sqlite3.Row) -> Optional[int]:
     )
     answer.answered_at_millis = record["answered_at_ms"]
     answer.milliseconds_taken = min(record["time_taken_ms"], _MAX_UINT32)
+    # The deck the card is in now. For a card in a filtered deck, that's the one Anki counts, and answering moves it.
+    deck_id = card.did
+    studied = col._backend.counts_for_deck_today(deck_id)
     before = set(col.db.list("select id from revlog where cid = ?", card.id))
     col.sched.answer_card(answer)
+    if _days_late(col, record) > 0:
+        _uncount_today(col, deck_id, studied)
     added = set(col.db.list("select id from revlog where cid = ?", card.id)) - before
     return max(added) if added else None
+
+
+def _uncount_today(col: Collection, deck_id: int, before: CountsForDeckTodayResponse) -> None:
+    """Takes back what an answer from an earlier day just added to today's counts, so that it doesn't use up limits.
+
+    If the server stops before this, the answer stays counted until the day ends. That only means fewer cards today,
+    so it isn't worth a record of its own.
+    """
+    after = col._backend.counts_for_deck_today(deck_id)
+    new, reviews = after.new - before.new, after.review - before.review
+    if new or reviews:
+        # Anki does the same to the deck's parents, as it did when it counted the answer.
+        col._backend.update_stats(deck_id=deck_id, new_delta=-new, review_delta=-reviews, millisecond_delta=0)
 
 
 def _find_in_revlog(col: Collection, ledger: Ledger, record: sqlite3.Row) -> Optional[int]:
@@ -230,7 +249,7 @@ def _count_due_from_answer(col: Collection, record: sqlite3.Row, revlog_id: int)
 
     This sets the due date rather than moving it, so doing it again after a crash changes nothing.
     """
-    days_late = (_anki_date(col, _now_ms()) - _anki_date(col, record["answered_at_ms"])).days
+    days_late = _days_late(col, record)
     if days_late <= 0:
         return
     try:
@@ -246,6 +265,11 @@ def _count_due_from_answer(col: Collection, record: sqlite3.Row, revlog_id: int)
     if card.due != due:
         card.due = due
         col.update_card(card)
+
+
+def _days_late(col: Collection, record: sqlite3.Row) -> int:
+    """How many of Anki's days ago the card was answered."""
+    return (_anki_date(col, _now_ms()) - _anki_date(col, record["answered_at_ms"])).days
 
 
 def _anki_date(col: Collection, at_ms: int) -> datetime.date:
