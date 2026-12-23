@@ -76,6 +76,7 @@ class Params:
     tape: float = 0.5  # double-sided foam tape under the battery
     screw_diameter: float = 2.0
     screw_head: tuple = unconfirmed((3.8, 1.6), "M2 pan head: diameter and height")
+    head_sink: float = 2.4  # how deep the back's screw heads are sunk: a whole number of 0.2 mm layers
     screw_pilot: float = 1.6  # the hole a self-tapping M2 screw cuts its thread into. The fit test tries it
 
     # --- The case ---
@@ -118,9 +119,9 @@ class Params:
     usb_opening: tuple = (12.0, 8.0)  # for the cable's plastic end
     sd_opening: tuple = (16.0, 4.0)
     plunger_diameter: float = 4.6
-    plunger_out: float = 1.5
+    plunger_out: float = 2.0
     plunger_pad: tuple = (8.0, 5.0)  # wide, so that it still meets a button that's 2.5 mm to the side
-    plunger_gap: float = 0.4  # from the plunger to the board's button
+    plunger_gap: float = 0.4  # from the plunger to the board's button, or more if the panel sticks out past the button
 
     bay_margin: float = 0.75  # each side of the battery's 34 mm
     bay_wire_room: float = 6.0  # past the battery's end, for its wires
@@ -279,6 +280,12 @@ class Params:
     def power(self):
         """The middle of the power button's tip: x, down, deep."""
         return self.x(self.power_x), self.down(self.board_width / 2 + self.power_out), self.board_back + self.power_deep
+
+    @property
+    def plunger_end(self):
+        """How far down the plunger reaches. The panel has to get past it when the board goes in."""
+        panel_top = self.down(self.screen.outline[1] / 2)
+        return min(self.power[1] - self.plunger_gap, panel_top - 0.3)
 
 
 PARAMS = Params()

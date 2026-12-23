@@ -1,7 +1,7 @@
 """Models of the bought parts, where they sit in the closed case: for the overlap check and the pictures.
 
 They're as big as the part can be, not exact. Each piece is (name, shape, color), and pieces with the same first word
-belong to one thing, so they may touch each other.
+belong to one thing, so they may touch each other. `assembly.py` uses the first words too.
 """
 
 from build123d import Plane, Pos, RectangleRounded, extrude
@@ -16,7 +16,7 @@ def on_board(p, x0, x1, y0, y1, deep0, deep1):
 
 
 def board(p):
-    """The T4, with the header's ribbon plug and the battery's plug on it."""
+    """The T4, with the battery's plug on it, and the ribbon plug on its header."""
     back, half_long, half_short = p.board_back, p.board_length / 2, p.board_width / 2
     holes = [rod(x, down, p.hole_diameter, 0, 20) for x, down in p.board_screws + p.board_pads]
     pcb = cut(on_board(p, -half_long, half_long, -half_short, half_short, p.board_deep, back), holes)
@@ -52,7 +52,7 @@ def board(p):
         ("board sd", on_board(p, -half_long - p.sd_out, -half_long + 15, p.sd_y - 7.5, p.sd_y + 7.5, back, back + p.sd_height), METAL),
         ("board antenna", on_board(p, 27, 32.5, -7.5, 7.5, back, back + 1.6), METAL),
         ("board header", on_board(p, p.header_x - 12.7, p.header_x + 12.7, p.header_y - 4.3, p.header_y + 4.3, back, header_end), BLACK),
-        ("board plug", cut(plug, pins), "#3a3a3e"),
+        ("ribbon-plug", cut(plug, pins), "#3a3a3e"),
         ("board pins", join(pins), GOLD),
         ("board battery-plug", on_board(p, -30.2, -15, -15.2, -6.2, back, back + p.socket_height), WHITE),
     ]
@@ -71,10 +71,10 @@ def screws(p):
         x, down = at
         return (name, rod(x, down, head_width, seat, seat + head_height) + rod(x, down, core, seat - length, seat), METAL)
 
-    made = [screw(f"screw-case-{i}", at, p.depth - 2.3, 8) for i, at in enumerate(p.case_screws)]
-    made += [screw(f"screw-board-{i}", at, p.board_back, 5) for i, at in enumerate(p.board_screws)]
-    made += [screw(f"screw-buttons-{i}", at, p.perfboard_deep + p.perfboard_thickness, 5) for i, at in enumerate(p.button_screws)]
-    made += [screw(f"screw-carrier-{i}", at, p.carrier_deep + p.bay_wall, 5) for i, at in enumerate(p.carrier_screws)]
+    made = [screw(f"screw-case {i}", at, p.depth - p.head_sink, 8) for i, at in enumerate(p.case_screws)]
+    made += [screw(f"screw-board {i}", at, p.board_back, 5) for i, at in enumerate(p.board_screws)]
+    made += [screw(f"screw-buttons {i}", at, p.perfboard_deep + p.perfboard_thickness, 5) for i, at in enumerate(p.button_screws)]
+    made += [screw(f"screw-carrier {i}", at, p.carrier_deep + p.bay_wall, 5) for i, at in enumerate(p.carrier_screws)]
     return made
 
 
@@ -140,7 +140,7 @@ def wires(p):
     ])  # fmt: skip
     return [
         ("ribbon", Pos(p.x(p.header_x), 0, 0) * ribbon, "#8d8f96"),
-        ("battery wires", red, "#c62828"),
+        ("battery-wires", red, "#c62828"),
         ("side-wires", side, "#3f6fb5"),
     ]
 

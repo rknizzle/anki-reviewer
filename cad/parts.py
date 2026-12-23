@@ -37,13 +37,13 @@ def front_shell(p):
         adds += [rod(x, down, 4.8, p.wall, p.carrier_deep), block(*sorted((x, wall)), down - 0.8, down + 0.8, p.wall, p.carrier_deep)]
         holes.append(rod(x, down, p.screw_pilot, p.carrier_deep - 5, p.carrier_deep + 1))
 
-    # Rails for the side buttons' perfboard, open at the back
+    # Rails for the side buttons' perfboard, open at the back. The side caps have to get past their outer lips
     length, breadth = p.side_perfboard
     x, top = p.side_perfboard_x, p.side_down - length / 2
     rails = []
     for end, inward in ((top, 1), (top + length, -1)):
         outside, inside = end - inward * 1.7, end + inward * 1.2
-        rails.append(block(x - p.perfboard_thickness - 1.7, x + 1.7, *sorted((outside, inside)), p.wall, p.side_deep + breadth / 2))
+        rails.append(block(x - p.perfboard_thickness - 1.7, x + 1.5, *sorted((outside, inside)), p.wall, p.side_deep + breadth / 2))
     channel = block(x - p.perfboard_thickness - 0.3, x + 0.3, top - 0.3, top + length + 0.3, p.side_deep - breadth / 2, p.seam)
     adds += [rail - channel for rail in rails]
 
@@ -94,7 +94,13 @@ def back_shell(p):
     adds = [rod(x, down, 6.8, p.seam, p.depth - p.wall + 0.1) for x, down in p.case_screws]
     head = p.screw_head[0] + 0.7
     holes = [rod(x, down, 2.3, 0, p.depth + 1) for x, down in p.case_screws]
-    holes += [rod(x, down, head, p.depth - 2.3, p.depth + 1) for x, down in p.case_screws]
+    seat = p.depth - p.head_sink
+    for x, down in p.case_screws:
+        holes.append(rod(x, down, head, seat, p.depth + 1))
+        # The ring round the hole would print in the air. These two layers give it something to cross to: first a slot
+        # across the wide hole, then a square across the slot
+        holes.append(around(x, down, 2.3, head - 0.02, seat - 0.2, seat + 0.1))
+        holes.append(around(x, down, 2.3, 2.3, seat - 0.4, seat))
 
     # Posts that hold the board's right end down
     for x, down in p.board_pads:
@@ -155,12 +161,12 @@ def side_cap(p, down):
 
 def plunger_shoulder(p):
     """Where the guide ends and the plunger's pad begins."""
-    return min(5.0, p.power[1] - p.plunger_gap - 2)
+    return min(5.0, p.plunger_end - 2)
 
 
 def plunger(p):
-    x, tip, deep = p.power
-    shoulder, end = plunger_shoulder(p) + 0.15, tip - p.plunger_gap
+    x, _, deep = p.power
+    shoulder, end = plunger_shoulder(p) + 0.15, p.plunger_end
     stem = rod_across(x, end - 0.5, deep, p.plunger_diameter, "up", end - 0.5 + p.plunger_out)
     top = max(stem.faces(), key=lambda f: f.center().Y)
     pad = block(x - p.plunger_pad[0] / 2, x + p.plunger_pad[0] / 2, shoulder, end, deep - p.plunger_pad[1] / 2, deep + p.plunger_pad[1] / 2)
