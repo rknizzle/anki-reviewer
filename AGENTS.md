@@ -8,9 +8,10 @@ them, reviews them offline and sends the answers back.
 server talk, the file layout and the decisions so far. If you change one of its decisions, update its Decisions
 section, and the sections it affects, in the same PR.
 
-It isn't all built yet. Today there are the server, which makes bundles of today's cards for download, applies reviews
-and can sync with AnkiWeb (off by default), the device's logic, which also runs in a simulator on the Mac, the firmware for
-the T4, and the 3D printed case. The firmware compiles and the case slices, but nobody has tried either for real.
+It's all built: the server, which makes bundles of today's cards for download, applies reviews and can sync with AnkiWeb
+(off by default), the device's logic, which also runs in a simulator on the Mac, the firmware for the T4, the 3D printed
+case, and the guides for buying and building it. The firmware compiles and the case slices, but nobody has tried either on
+real hardware, and sync has never met the real AnkiWeb.
 
 ## Never touch the real collection
 
@@ -55,7 +56,10 @@ They are gitignored and can't be recovered from git.
 | `cad/params.py` | Every size of the case, with `unconfirmed` on the guesses, and `BOUGHT`, the one list of parts to buy. Standard library only |
 | `cad/parts.py`, `cad/bought.py`, `cad/assembly.py` | The printed parts, models of the bought ones, and the order they go together in |
 | `cad/README.md`, `cad/out/` | The user's guide to measuring, printing and assembling; the files to print, pictures and print times, made by `cad/build.py` |
-| `docs/` | The design doc and drawings |
+| `docs/` | The design doc, drawings, and the user's guides: `shopping-list.md`, `build-guide.md` and `ankiweb.md`. `wiring.svg` is made by `scripts/wiring.py`: don't edit it |
+| `scripts/e2e.py` | The whole project end to end, on a throwaway collection and a local sync server |
+| `scripts/wiring.py` | Draws the wiring from `pins.h`. Run it after changing a pin |
+| `README.md` | What the project is and where the user starts |
 | `exporter_poc.py` | The proof of concept it grew from; renders one due card to `export_output/` |
 | `verify_scheduling.py` | Rates two due cards in a copy of the collection and prints the scheduling change |
 | `debug.py` | Prints card, note and deck counts |
@@ -97,6 +101,15 @@ pio test -d firmware -e native
 pio run -d firmware -e t4
 ```
 
+End to end, by hand, after a change that crosses the server, the device's logic, the firmware or the case (it needs
+PrusaSlicer, takes under a minute once things are built, and isn't part of the check):
+
+```sh
+venv/bin/python -W ignore scripts/e2e.py
+```
+
+It names the folder with its pictures: look at them. It only ever syncs with a sync server it starts itself.
+
 Warnings in `firmware/src` fail the T4 build. Only the user has the board: agents never flash anything or open a serial port.
 
 pytest runs in 4 processes, so no test may rely on another, on a fixed port or on a file outside its own temporary
@@ -121,6 +134,10 @@ runs it against the real server.
 `test_power.cpp` covers sleep, the battery and the buttons' timing, `test_self_test.cpp` the self-test, and
 `test_pins.cpp` checks `src/pins.h` against the ESP32's rules. What's in `firmware/src` can't be tested here, so keep it
 small, and put any decision in `lib/core`.
+
+`tests/test_docs.py` fails if the pin tables or `docs/wiring.svg` differ from `pins.h`, if the shopping list lacks a part
+of `BOUGHT`, if the build guide and the pages it links to don't name every size marked `unconfirmed`, or if a link between
+the documents is broken.
 
 `cad/tests` builds the case for the board as we think it is, 1 mm bigger, 1 mm smaller and with the 2.2" panel. For each it checks
 walls, gaps, overlaps with the bought parts, and that everything can go in, in the order `cad/README.md` gives.

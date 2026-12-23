@@ -1,8 +1,18 @@
 # Design: the Anki handheld
 
 A pocket Anki reviewer: a LilyGO T4 V1.3 in a 3D printed case with four colored rating buttons under the screen.
-This file is what the server, firmware, simulator, case and guides have to agree on. It describes the design, and
-not all of it is built yet: [AGENTS.md](../AGENTS.md) says what is.
+This file is what the server, firmware, simulator, case and guides have to agree on. **All of it is built**, and
+[`scripts/e2e.py`](../scripts/e2e.py) runs it end to end on a Mac. What has only been done that way:
+
+| Section | State |
+| --- | --- |
+| Protocol, applying reviews, card pictures, SD card files | Done, and tested |
+| Syncing with AnkiWeb | Done, and tested against Anki's own sync server. Never tried with AnkiWeb |
+| Behavior, buttons and pins | Done in the simulator and in the T4's firmware, which compiles. Never run on a board |
+| The case | Done as a model that slices. Never printed, and the board never measured |
+| The [shopping list](shopping-list.md), [wiring](wiring.svg) and [build guide](build-guide.md) | Written. Nobody has followed them |
+
+[Unconfirmed](#unconfirmed) lists what only real hardware can answer.
 
 ## The design now
 
@@ -436,15 +446,18 @@ browser: it covers occlusions, fits the width and measures. `server/render.py` d
 | --- | --- |
 | `sync_server.py` | How the server is started |
 | `server/` | The server's code |
-| `server_config.json` | The server's settings and access key, made on first start. Not in git; `server_config.example.json` is |
+| `server_config.json` | The server's settings and access key, made on first start. Not in git |
 | `ankiweb_login.json` | The AnkiWeb login key, readable only by the user. Not in git |
 | `handheld.sqlite3`, `handheld-backups/` | Next to the collection: the server's records, and its daily backups. Not in git |
 | `bundle_cache/` | The last 3 bundles. Not in git, and safe to delete while the server is stopped |
 | `tests/` | The server's tests |
 | `scripts/check.py` | Runs every check at the same time |
+| `scripts/e2e.py` | The whole project end to end, on a throwaway collection and a local sync server |
+| `scripts/wiring.py` | Draws `docs/wiring.svg` from `firmware/src/pins.h` |
 | `firmware/` | PlatformIO project: `lib/core` (device logic, no Arduino code), `lib/tjpgd` (JPEG decoder), `src` (the T4; `pins.h` has every pin), `sim` (the simulator), `test` (tests of `lib/core`) |
 | `cad/` | The case, in build123d, as its own uv project. `cad/out/` has the files to print, pictures and print times |
-| `docs/` | This file and the guides |
+| `docs/` | This file, the drawings and the guides |
+| `README.md` | What it is and where to start |
 
 ### Libraries
 
@@ -651,6 +664,24 @@ over-the-air updates.
   changed. The check doesn't slice: `pytest -m slicing` does.
 - Nothing is uploaded: the models are checked and sliced on this computer.
 
+### ANKI-9 (2026-12-23): the guides and the end-to-end check
+
+- The shopping list comes in two parts. What depends on the board (the battery's plug, the ribbon, the screws) is bought
+  after it has been measured and has run the self-test.
+- The wiring drawing is made by `scripts/wiring.py` from `pins.h`, and numbers the ribbon's wires. The three ground wires
+  (3, 8 and 12) show whether the plug is on the right way, before any wire is cut.
+- The tests in `tests/test_docs.py` hold the drawing, the pin tables, the shopping list and the list of sizes to measure to
+  the code.
+- The first run is on a clone of the project, which has no `db/`, rather than on another `collection_dir` in the real
+  folder, where one forgotten setting would put test reviews into the real collection.
+- The charging current is unconfirmed and may be far too high for the cell: the IP5306's data sheet gives 2.1 A, the cell
+  takes 0.5 A at most, and the firmware doesn't limit it. The build guide has the user measure it and charge only from a
+  source measured at 0.4 A or less. Limiting it in the firmware isn't done: it isn't known that this chip takes it.
+- No US shop had the protected 503450 cell in stock, so the list points to its maker, with a smaller US cell as the second
+  choice.
+- `scripts/e2e.py` uses the tests' own helpers for the collection, the sync server, the server and the simulator. It isn't
+  part of the check.
+
 ## Unconfirmed
 
 Check these on the real board. The case and firmware should leave room for each to be wrong.
@@ -667,6 +698,7 @@ polarity is checked. The self-test is the firmware's test page (hold page up whi
 | Screen size, 2.4" | LilyGO's drawing of the panel is `T4V1.3-2.4inch.dwg`, but the schematic names the panel `TM022HDH26`, which looks like a 2.2" part number | On USB, show the self-test's colors and measure the lit area: about 49 x 37 mm is 2.4", 45 x 34 mm is 2.2" |
 | Battery plug, 1.25 mm pitch | An article's pinout picture says 1.25 mm, but the schematic's connectors are labeled `PH-2-WO`, and PH is normally a 2.0 mm family. The case has room for either | With everything unplugged, measure between the centers of the socket's two pins with calipers, before buying |
 | Battery plug polarity | Sellers wire these both ways | With everything unplugged, find the socket contact that beeps to the USB socket's shell: that's minus. It must meet the battery's minus wire (meter on DC volts at the loose battery's plug; don't let the probes touch). Check the board's marks agree |
+| How fast the board charges | The IP5306's data sheet gives 2.1 A typical; the 1000 mAh cell takes 0.5 A at most. Whether the T4 limits it isn't known, and the firmware doesn't | Measure the USB current with a partly used battery connected: [build-guide.md](build-guide.md#how-fast-the-board-charges) |
 | PSRAM, 8 MB | The schematic's memory part is `PN18S32`, which may be 4 MB. The ESP32 maps only 4 MB directly either way, so don't rely on more | Read the part number on the memory chip and look up its size |
 | How the board sits (USB on top, SD, plug and buttons left, antenna right) | Derived from LilyGO's pinout picture and photo. Screen rotation depends on it | Hold it screen up, USB on top, and look. On USB, the self-test should be upright. If not, change `kUpsideDown` in `firmware/src/pins.h` |
 | Screen colors | The order of red and blue differs between panels | On USB, go through the self-test's colors with page up: each should match its name. If not, see [firmware/README.md](../firmware/README.md#if-somethings-wrong) |
