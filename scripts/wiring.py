@@ -178,15 +178,16 @@ def draw_plug_cases(d, pins, x, y):
 
     labels = {name: label for name, label, _color in FRONT} | dict(SIDE) | {"3V3": "3V3", "GND": "GND"}
     cases = plug_cases(pins)
-    top, row, first, step = y + 122, 24, x + 186, 75
-    d.box(x, top, first - x + 8 * step, 2 * row + 4 * row + 4, fill="#fafafa", stroke="#9e9e9e")
+    top, row, first, step = y + 122, 24, x + 176, 75
+    right = first + 8 * step + 10
+    d.box(x, top, right - x, 2 * row + 4 * row + 4, fill="#fafafa", stroke="#9e9e9e")
     d.text(x + 10, top + 34, "Ground wires that beep", 14, anchor="start", bold=True)
     d.text(first + 4 * step, top + 17, "Then keep these wires, for", 14, bold=True)
     for column, name in enumerate(cases[0][1]):
         d.text(first + step * column + step / 2, top + 40, labels[name], 14, WIRE[name], bold=True)
     for number, (ground, kept) in enumerate(cases):
         line = top + 2 * row + row * number
-        d.line([(x, line - 4), (first + 8 * step, line - 4)], "#9e9e9e", 1)
+        d.line([(x, line - 4), (right, line - 4)], "#9e9e9e", 1)
         d.text(x + 10, line + 14, f"{ground[0]}, {ground[1]} and {ground[2]}", 15, anchor="start", bold=True)
         for column, wire in enumerate(kept.values()):
             d.text(first + step * column + step / 2, line + 14, str(wire), 15)
@@ -219,7 +220,7 @@ def draw(pins):
         d.line([(x, 580), (x, y)], WIRE[name])
         d.switch(x, y, WIRE[name])
         d.line([(x, y + 44), (x, ground_y)], WIRE["GND"])
-        d.text(x + (-10 if number == 0 else 10), 720, label, 15, anchor="end" if number == 0 else "start", bold=True)
+        d.text(x - 10, 720, label, 15, anchor="end", bold=True)
         d.circle(x, ground_y, 4, WIRE["GND"])
     d.line([(60, ground_y), (300, ground_y)], WIRE["GND"], 4)
     d.text(175, 876, f"GND: header pin {GROUND_PIN}", 14, bold=True)
