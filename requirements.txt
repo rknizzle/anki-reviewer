@@ -1,3 +1,6 @@
 Flask
 flask-socketio
 anki
+playwright
+pillow
+waitress

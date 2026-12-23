@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 1 unit = 1 mm, so this prints at full size. Sizes are listed in ../design.md. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="157mm" height="136mm" viewBox="-14 -16 157 136" font-family="Arial, sans-serif" font-size="3.5">
+  <title>Anki handheld: front and right side</title>
+  <rect x="-14" y="-16" width="157" height="136" fill="#e8e8e8"/>
+
+  <!-- Front: body 82 x 108, 8 mm corners -->
+  <g id="front">
+    <rect x="0" y="0" width="82" height="108" rx="8" fill="#ffffff" stroke="#777777" stroke-width="0.3"/>
+    <rect id="screen" x="16.52" y="12" width="48.96" height="36.72" fill="#111111"/>
+    <circle id="again" cx="18.14" cy="68.72" r="5.8" fill="#d32f2f"/>
+    <circle id="hard" cx="33.38" cy="68.72" r="5.8" fill="#455a64"/>
+    <circle id="good" cx="48.62" cy="68.72" r="5.8" fill="#4caf50"/>
+    <circle id="easy" cx="63.86" cy="68.72" r="5.8" fill="#03a9f4"/>
+  </g>
+
+  <!-- Right side: 23 deep x 108, front face toward the front view -->
+  <g id="side" transform="translate(104 0)">
+    <rect x="0" y="0" width="23" height="108" fill="#ffffff" stroke="#777777" stroke-width="0.3"/>
+    <rect id="page-up" x="9" y="16.36" width="5" height="12" rx="2.5" fill="#cccccc" stroke="#777777" stroke-width="0.3"/>
+    <rect id="page-down" x="9" y="32.36" width="5" height="12" rx="2.5" fill="#cccccc" stroke="#777777" stroke-width="0.3"/>
+  </g>
+
+  <!-- Dimensions -->
+  <g stroke="#555555" stroke-width="0.2" fill="none">
+    <path d="M0 -5H82 M0 -6.5V-3.5 M82 -6.5V-3.5"/>
+    <path d="M104 -5H127 M104 -6.5V-3.5 M127 -6.5V-3.5"/>
+    <path d="M-5 0V108 M-6.5 0H-3.5 M-6.5 108H-3.5"/>
+    <path d="M87 0V12 M85.5 0H88.5 M85.5 12H88.5"/>
+    <path d="M87 48.72V68.72 M85.5 48.72H88.5 M85.5 68.72H88.5"/>
+    <path d="M18.14 79V82 M33.38 79V82 M18.14 80.5H33.38"/>
+  </g>
+  <g fill="#333333" text-anchor="middle">
+    <text x="41" y="-7">82</text>
+    <text x="115.5" y="-7">23</text>
+    <text transform="translate(-7.5 54) rotate(-90)">108</text>
+    <text x="93" y="7.2">12</text>
+    <text x="93" y="59.9">20</text>
+    <text x="25.76" y="85">15.24</text>
+    <text x="41" y="55">screen 48.96 x 36.72</text>
+    <text x="56" y="85">caps 11.6 across</text>
+    <text x="115.5" y="52">5 x 12</text>
+    <text x="41" y="116">front</text>
+    <text x="115.5" y="116">right side</text>
+  </g>
+</svg>

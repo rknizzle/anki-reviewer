@@ -1,0 +1,8 @@
+# The handheld's settings. Copy this file to the SD card as config.txt and change the four values.
+# The server prints its access key the first time it starts, and keeps it in server_config.json.
+# Lines that start with # are ignored.
+
+wifi_ssid = My Wi-Fi
+wifi_password = made-up-password
+server_url = http://192.168.1.20:3345
+access_key = made-up-access-key

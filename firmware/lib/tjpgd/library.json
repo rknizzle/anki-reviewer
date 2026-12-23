@@ -1,0 +1,6 @@
+{
+  "name": "tjpgd",
+  "version": "0.0.3",
+  "description": "ChaN's TJpgDec R0.03, copied unchanged from bodmer/TJpg_Decoder 1.1.0, whose other files need Arduino. Its license is at the top of tjpgd.c",
+  "build": {"flags": "-w"}
+}

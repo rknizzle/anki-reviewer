@@ -1,5 +1,6 @@
 # AnkiWeb login
 anki_credentials.json
+ankiweb_login.json*
 
 # Personal Anki collections, media and backups
 db/
@@ -18,3 +19,13 @@ __pycache__/
 *.pyc
 
 .DS_Store
+
+# The server's settings (they hold the access key), card bundles and records
+server_config.json
+bundle_cache/
+handheld.sqlite3*
+handheld-backups/
+
+# The firmware: builds, downloaded libraries, and the settings with the Wi-Fi password
+firmware/.pio/
+config.txt
