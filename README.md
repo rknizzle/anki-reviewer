@@ -18,11 +18,9 @@ synced with the real AnkiWeb. The picture is a model, not a photo.
 
 ## More
 
-| | |
-| --- | --- |
-| [Wiring drawing](docs/wiring.svg) | The six buttons and the board's header |
-| [The case](cad/README.md) | Measuring, printing and assembling |
-| [The firmware](firmware/README.md) | Flashing, the self-test and what to change |
-| [AnkiWeb](docs/ankiweb.md) | Syncing with your phone and desktop |
-| [Design](docs/design.md) | How it all works, and why |
-| [AGENTS.md](AGENTS.md) | For working on the code: the check, the tests and the simulator |
+- [Wiring drawing](docs/wiring.svg): the six buttons and the board's header.
+- [The case](cad/README.md): measuring, printing and assembling.
+- [The firmware](firmware/README.md): flashing, the self-test and what to change.
+- [AnkiWeb](docs/ankiweb.md): syncing with your phone and desktop.
+- [Design](docs/design.md): how it all works, and why.
+- [AGENTS.md](AGENTS.md): for working on the code, with the check, the tests and the simulator.
