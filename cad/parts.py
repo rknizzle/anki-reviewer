@@ -88,10 +88,11 @@ def back_shell(p):
     rim = plate(p.width - inside, p.height - inside, p.corner - inside / 2, mid, p.seam - p.lip_height, p.seam + 1)
     inside += 2 * p.lip
     hollow = plate(p.width - inside, p.height - inside, p.corner - inside / 2, mid, 0, p.inner_back)
-    body = join([shell_half(p, p.seam, p.depth, p.depth), rim]) - hollow
+    outline = shell_half(p, p.seam, p.depth, p.depth)
+    body = join([outline, rim]) - hollow
 
     notches = [rod(x, down, 6.8, 0, p.seam) for x, down in p.case_screws]
-    adds = [rod(x, down, 6.8, p.seam, p.depth - p.wall + 0.1) for x, down in p.case_screws]
+    adds = [rod(x, down, 7.4, p.seam, p.depth - p.wall + 0.1) & outline for x, down in p.case_screws]
     head = p.screw_head[0] + 0.7
     holes = [rod(x, down, 2.3, 0, p.depth + 1) for x, down in p.case_screws]
     seat = p.depth - p.head_sink

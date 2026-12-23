@@ -33,32 +33,16 @@ def gap(a, b, up_to=5.0):
     return a.min_gap(b, up_to)
 
 
-def thicknesses(mesh, count=2000, seed=1):
+def thicknesses(mesh, count=8000, seed=1):
     """How thick the part is at random points, where two faces are back to back. Returns points and thicknesses."""
     points, faces = trimesh.sample.sample_surface(mesh, count, seed=seed)
     normals = mesh.face_normals[faces]
-    starts = points - normals * 1e-4
-    corner, b, c = (mesh.triangles[:, i] for i in range(3))
-    edge1, edge2 = b - corner, c - corner
+    body, reach = solid(mesh), float(np.linalg.norm(mesh.extents))
     found_points, found = [], []
-    for start, normal, point in zip(starts, normals, points):
-        # Möller-Trumbore, for one ray against every triangle
-        direction = -normal
-        cross = np.cross(direction, edge2)
-        det = np.einsum("ij,ij->i", edge1, cross)
-        ok = det < -1e-12
-        ok |= det > 1e-12
-        inverse = np.where(ok, 1 / np.where(ok, det, 1), 0)
-        to_start = start - corner
-        u = np.einsum("ij,ij->i", to_start, cross) * inverse
-        other = np.cross(to_start, edge1)
-        v = other @ direction * inverse
-        distance = np.einsum("ij,ij->i", edge2, other) * inverse
-        hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (distance > 1e-3)
-        if not hit.any():
-            continue
-        nearest = np.flatnonzero(hit)[np.argmin(distance[hit])]
-        if mesh.face_normals[nearest] @ normal < -0.94:  # within 20 degrees of parallel, so not a sharp edge
+    for point, normal in zip(points, normals):
+        start, end = point - normal * 1e-3, point - normal * reach
+        hits = body.ray_cast(tuple(start), tuple(end))
+        if hits and np.dot(hits[0].normal, normal) < -0.94:  # within 20 degrees of parallel, so not a sharp edge
             found_points.append(point)
-            found.append(distance[nearest])
+            found.append(np.linalg.norm(np.subtract(hits[0].position, point)))
     return np.array(found_points), np.array(found)

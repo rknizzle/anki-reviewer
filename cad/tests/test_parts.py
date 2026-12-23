@@ -9,7 +9,7 @@ from cad.assembly import FLEXIBLE, STEPS, first_word
 from cad.bought import bought_parts
 from cad.meshes import BED, gap, shared_volume, solid, thicknesses, to_mesh
 from cad.params import Params
-from cad.parts import FRONT_CAPS, SIDE_CAPS, on_the_bed, printed_parts
+from cad.parts import FRONT_CAPS, SIDE_CAPS, on_the_bed, printed_parts, shell_half
 from cad.shapes import around, block
 
 VARIANTS = {
@@ -60,6 +60,16 @@ def test_walls_are_thick_enough(case):
     for name, mesh in case.meshes.items():
         points, thick = thicknesses(mesh)
         assert thick.min() > 1.1, f"{name}: {thick.min():.2f} mm at {points[thick.argmin()].round(1)}"
+
+
+def test_nothing_sticks_out_of_the_body(case):
+    p = case.p
+    halves = shell_half(p, 0, p.seam, 0).fuse(shell_half(p, p.seam, p.depth, p.depth))
+    # 0.1 mm bigger, because curves are drawn with straight lines
+    middle = np.array((0, -p.height / 2, -p.depth / 2))
+    body = solid(to_mesh(halves)).translate(-middle).scale([1 + 0.2 / size for size in (p.width, p.height, p.depth)]).translate(middle)
+    for name, shell in case.of("front-shell", "back-shell"):
+        assert (shell - body).volume() < 1e-3, name
 
 
 def test_nothing_overlaps(case):
