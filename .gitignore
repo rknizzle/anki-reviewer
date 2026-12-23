@@ -18,3 +18,8 @@ __pycache__/
 *.pyc
 
 .DS_Store
+
+# The server's settings (they hold the access key), card bundles and records
+server_config.json
+bundle_cache/
+handheld.sqlite3*
