@@ -10,6 +10,16 @@ DESIGN = ROOT / "docs" / "design.md"
 GUIDE = ROOT / "docs" / "build-guide.md"
 SHOPPING = ROOT / "docs" / "shopping-list.md"
 BUTTONS = {"Again": "kAgain", "Hard": "kHard", "Good": "kGood", "Easy": "kEasy", "Page up": "kPageUp", "Page down": "kPageDown"}
+# The rows of the design doc's Pins table: the constant behind each signal. A row with one pin names it "".
+PIN_ROWS = {
+    "Screen (SPI)": {"SCLK": "kScreenClock", "MOSI": "kScreenDataOut", "MISO": "kScreenDataIn", "CS": "kScreenSelect",
+                     "DC": "kScreenCommand", "RST": "kScreenReset"},
+    "Backlight": {"": "kBacklight"},
+    "SD card, on its own SPI bus": {"MISO": "kCardDataIn", "MOSI": "kCardDataOut", "SCLK": "kCardClock", "CS": "kCardSelect"},
+    "I2C, shared with the IP5306": {"SDA": "kI2cData", "SCL": "kI2cClock"},
+    "Speaker amp enable": {"": "kSpeakerAmp"},
+    "Battery voltage": {"": "kBatteryVoltage"},
+}
 
 
 def section(path, heading):
@@ -25,6 +35,15 @@ def test_design_has_the_pins_of_pins_h():
     pins = wiring.read_pins()
     rows = re.findall(r"^\| (Again|Hard|Good|Easy|Page up|Page down) \| (\d+) \|", section(DESIGN, "Buttons"), re.MULTILINE)
     assert {name: int(gpio) for name, gpio in rows} == {label: pins[name] for label, name in BUTTONS.items()}
+
+    table = dict(re.findall(r"^\| ([^|]+?) \| (\d[^|]*|SCLK[^|]*|MISO[^|]*|SDA[^|]*) \|$", section(DESIGN, "Pins"), re.MULTILINE))
+    assert set(table) == set(PIN_ROWS)
+    for row, names in PIN_ROWS.items():
+        cell = table[row]
+        found = dict(re.findall(r"([A-Z]+) (\d+)", cell)) if "" not in names else {"": re.match(r"\d+", cell)[0]}
+        assert {signal: int(gpio) for signal, gpio in found.items()} == {signal: pins[name] for signal, name in names.items()}, row
+    named = set(BUTTONS.values()) | {name for names in PIN_ROWS.values() for name in names.values()}
+    assert named == set(pins), "a pin of pins.h is in neither table"
 
 
 def test_drawing_has_the_header_of_the_design():
