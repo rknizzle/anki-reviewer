@@ -32,6 +32,7 @@ Buttons:        again hard good easy (all of them also flip a card), up, down, h
 Time:           wait MS (nothing really waits)
 Power:          power-cut, or cut-at-write N: the power goes halfway through the Nth write to the SD card from now.
                 The program then ends with exit code 9. Run it again with the same folder to turn it back on.
+                battery N (percent. Under 5 it won't sync)
 Network:        offline, online
                 lose-reply (the next upload arrives, but its reply doesn't)
                 break-download N (the next download of the cards stops after N bytes)
@@ -82,8 +83,9 @@ struct SimButtons : core::Buttons {
 };
 
 struct SimPower : core::Power {
-  int batteryPercent() override { return 80; }
-  bool tooLowToSync() override { return false; }
+  int percent = 80;
+  int batteryPercent() override { return percent; }
+  bool tooLowToSync() override { return percent < 5; }
 };
 
 const std::map<std::string, core::Button> kButtons = {{"again", core::Button::kAgain}, {"hard", core::Button::kHard},
@@ -114,6 +116,7 @@ class Simulator {
     else if (name == "hold-down") buttons_.waiting.push_back({core::Button::kPageDown, true});
     else if (name == "wait") clock_.skipped += number;
     else if (name == "power-cut") turnOn();
+    else if (name == "battery") power_.percent = int(number);
     else if (name == "cut-at-write") storage_.cut_at_write = int(number);
     else if (name == "offline" || name == "online") http_.offline = name == "offline";
     else if (name == "lose-reply") http_.lose_reply = true;
@@ -246,7 +249,7 @@ int main(int count, char** arguments) {
     size_t star = name.find('*');
     if (star != std::string::npos) times = atoi(name.c_str() + star + 1), name.resize(star);
     int64_t number = 0;
-    for (const char* takes_number : {"wait", "cut-at-write", "break-download", "corrupt-download", "up-after"}) {
+    for (const char* takes_number : {"wait", "battery", "cut-at-write", "break-download", "corrupt-download", "up-after"}) {
       if (name != takes_number) continue;
       if (i + 1 == words.size() || words[i + 1].find_first_not_of("0123456789") != std::string::npos) return usage(name + " needs a number.");
       number = atoll(words[++i].c_str());
