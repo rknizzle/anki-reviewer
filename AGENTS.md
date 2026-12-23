@@ -1,7 +1,15 @@
 # AGENTS.md
 
-A portable Anki flashcard reviewer. `sync_server.py` runs on a computer next to a local Anki collection: it
-renders due cards to 320x240 JPEGs for an ESP32 device to download, and takes the device's reviews back.
+A pocket Anki reviewer: a LilyGO T4 V1.3 (ESP32, 320x240 screen) in a 3D printed case with four rating buttons.
+A server on the user's computer, next to a local Anki collection, renders due cards to JPEGs; the device downloads
+them, reviews them offline and sends the answers back.
+
+**Read [docs/design.md](docs/design.md) first.** It has the design, the hardware and pins, how the device and
+server talk, the file layout and the decisions so far. If you change one of its decisions, update its Decisions
+section, and the sections it affects, in the same PR.
+
+It isn't all built yet. Today there is only `sync_server.py`: it renders due cards for download and takes reviews
+back, with the old endpoints below rather than the protocol in the design doc.
 
 ## Never touch the real collection
 
@@ -21,6 +29,7 @@ They are gitignored and can't be recovered from git.
 | Path | What it is |
 | --- | --- |
 | `sync_server.py` | The current app |
+| `docs/` | The design doc and drawings |
 | `exporter_poc.py` | The proof of concept it grew from; renders one due card to `export_output/` |
 | `verify_scheduling.py` | Rates two due cards in a copy of the collection and prints the scheduling change |
 | `debug.py` | Prints card, note and deck counts |

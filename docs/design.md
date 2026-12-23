@@ -1,0 +1,360 @@
+# Design: the Anki handheld
+
+A pocket Anki reviewer: a LilyGO T4 V1.3 in a 3D printed case with four colored rating buttons under the screen.
+This file is what the server, firmware, simulator, case and guides have to agree on. It describes the design, and
+not all of it is built yet: until the server is rebuilt, `sync_server.py` still has the old endpoints listed in
+[AGENTS.md](../AGENTS.md).
+
+## The design now
+
+### Parts of the system
+
+- **Server**, on the user's Mac next to an Anki collection. It does everything that needs Anki: chooses today's
+  cards, turns them into pictures, applies reviews and syncs with AnkiWeb. It may move to a cloud server later,
+  so nothing may depend on being on the same machine or network.
+- **Device**, the T4. It downloads a bundle of card pictures, reviews them offline and sends the answers back.
+  It never needs the server while reviewing.
+- **Simulator**, the device's own logic built for the Mac, with a folder standing in for the SD card.
+- **Case**, printed on a Prusa Mini (180 x 180 x 180 mm, one color) in PLA.
+
+Device and server talk over plain HTTP on 2.4 GHz Wi-Fi, using [the protocol](#protocol).
+
+### Look
+
+See [the mockup](sketches/handheld-mockup.svg), drawn to scale.
+
+| What | Size |
+| --- | --- |
+| Body | 78 x 108 x 20 mm, 8 mm corners, white |
+| Screen area | 48.96 x 36.72 mm, centered across, top edge 12 mm below the body's top edge |
+| Front buttons | Four round caps, 11.6 mm across, centers 15.24 mm apart (6 perfboard holes) and 20 mm below the screen area's bottom edge |
+| Side buttons | Two, 5 x 12 mm, on the right side, level with the screen |
+
+| Front button, left to right | Color |
+| --- | --- |
+| Again | red `#d32f2f` |
+| Hard | blue-gray `#455a64` |
+| Good | green `#4caf50` |
+| Easy | light blue `#03a9f4` |
+
+The side buttons are page up and page down. USB and the power button are on the top edge.
+
+### Behavior
+
+- Any front button flips the card, then the four buttons rate it. The card fills the whole screen, with no rating
+  labels. Page up and page down move within a side.
+- The back opens on the page where the answer starts. A rating may be given from any page of the back.
+- Holding page down syncs.
+- Any front button wakes the device. After a long idle it turns fully off, and the power button turns it on.
+- Cards are studied in the manifest's order. A card with passes left comes back after 10 other cards, or at the
+  end. A failed card keeps coming back until it's passed.
+- All decks, following Anki's own daily limits and new cards. A server setting chooses decks.
+- If a card was also reviewed somewhere else after the download, that review wins and the device's is skipped.
+- Setup is a text file on the SD card: Wi-Fi, server address and access key.
+
+### Out of scope
+
+Audio, math, typing answers, a deck picker on the device, cloud hosting, HTTPS, undo, over-the-air updates.
+
+## Hardware
+
+Checked against [LilyGo_Txx](https://github.com/Xinyuan-LilyGO/LilyGo_Txx) at commit `52cb618`
+(`schematic/T4_v1.3.pdf`, `LilyGo_Txx/T4_V13.h`, `User_Setups/T4_V13.h`, `LilyGo_Txx/LilyGo_Txx.ino`). Where
+those disagree with this section, or don't say, it's listed under [Unconfirmed](#unconfirmed). Nothing has been
+measured or tried on a real board.
+
+- About 66 x 43 x 12 mm.
+- ESP32, 4 MB flash, 8 MB PSRAM.
+- ILI9341 screen, 320x240, 2.4".
+- microSD slot, IP5306 charger, micro USB.
+- Battery plug: 1.25 mm, 2-pin. **Check it before buying a battery** (see [Unconfirmed](#unconfirmed)).
+- Four 2 mm mounting holes.
+- Battery voltage is read on GPIO 35 through a divider that halves it (two 100k resistors).
+
+**How the board sits:** seen from the front with USB on the top edge, the SD slot, battery plug and the board's
+own three buttons are on the left and the antenna is on the right. (Unconfirmed.)
+
+**Power chip:** the IP5306 is at I2C address `0x75`. Write `0x37` to register `0x00` to keep its output on at low
+load, and `0x35` to let it switch itself off. LilyGO's example writes these two values.
+
+## Pins
+
+Numbers are ESP32 GPIO numbers.
+
+| Use | Pins |
+| --- | --- |
+| Screen (SPI) | SCLK 18, MOSI 23, MISO 12, CS 27, DC 32, RST 5 |
+| Backlight | 4, high = on |
+| SD card, on its own SPI bus | MISO 2, MOSI 15, SCLK 14, CS 13 |
+| I2C, shared with the IP5306 | SDA 21, SCL 22 |
+| Speaker amp enable | 19: keep low |
+| Battery voltage | 35 (input), half the battery's voltage |
+
+### Buttons
+
+| Button | GPIO | Wiring |
+| --- | --- | --- |
+| Again | 33 | Switch to 3V3, 10k resistor to GND |
+| Hard | 26 | Switch to 3V3, 10k resistor to GND |
+| Good | 36 | Switch to 3V3, 10k resistor to GND (input only, no internal resistors) |
+| Easy | 34 | Switch to 3V3, 10k resistor to GND (input only, no internal resistors) |
+| Page up | 39 | Switch to GND. The board has a 4.7k pull-up |
+| Page down | 0 | Switch to GND, internal pull-up |
+
+- The front four are active high because the ESP32 can only wake on "any of these pins" when they go high
+  (`ESP_EXT1_WAKEUP_ANY_HIGH`). They're the only wake buttons. Page up and page down are active low.
+- GPIO 0 is a boot pin: never a wake source, and holding it while turning on enters flashing mode.
+- GPIO 36 and 39 can give very short false pulses, which debouncing has to reject.
+- GPIO 39 is also wired to one of the board's own three buttons (the other two are on 37 and 38), and GPIO 0 to
+  its boot button. Those work as page up and page down too.
+
+### The 20-pin header
+
+It carries 36, 39, RST, 34, 35, 32, 33, 26, TXD, RXD, 0, 19, 4, 3V3, GND, VBAT and 5V. The buttons use only the
+pins in the table above, plus 3V3 and GND. 32 (screen DC), 35 (battery), 4 (backlight) and 19 (speaker amp) are
+already in use on the board.
+
+Pin numbers from the schematic (`JP1`). Which physical end is pin 1 is unconfirmed.
+
+| Pin | Signal | Pin | Signal |
+| --- | --- | --- | --- |
+| 1 | 5V | 20 | VBAT |
+| 2 | GND | 19 | VCC_IO |
+| 3 | 3V3 | 18 | 4 |
+| 4 | 19 | 17 | GND |
+| 5 | RXD | 16 | 0 |
+| 6 | TXD | 15 | GND |
+| 7 | 26 | 14 | 33 |
+| 8 | 32 | 13 | 35 |
+| 9 | 34 | 12 | RST |
+| 10 | 39 | 11 | 36 |
+
+## Protocol
+
+Version 1.
+
+### Rules for every request
+
+- Plain HTTP. The server's port is 3345 unless its settings say otherwise.
+- Every `/api/v1/` request needs `Authorization: Bearer <key>`.
+- Request and reply bodies are UTF-8 JSON (`Content-Type: application/json`), except the pack.
+- Times ending in `_ms` are integers: milliseconds since 1970-01-01 UTC for a moment, plain milliseconds for a
+  length of time. They don't fit in 32 bits.
+- `card_id` is a string of decimal digits: it doesn't fit in 32 bits.
+- `bundle_id` is a string the server makes, 1 to 64 characters from `A-Z a-z 0-9 _ -`.
+
+### Errors
+
+Every error reply is `{"error": "<code>", "message": "<plain sentence>"}`.
+
+| Status | `error` | When |
+| --- | --- | --- |
+| 400 | `bad_request` | The request is badly formed: not JSON, a missing field, a wrong type or a value out of range. Nothing is applied |
+| 401 | `unauthorized` | The key is missing or wrong |
+| 404 | `not_found` | No such route, or no such bundle (it may have been deleted) |
+| 409 | `not_ready` | Manifest or pack of a bundle that isn't `ready` |
+| 416 | `bad_range` | The pack's `Range` starts at or past its end |
+| 500 | `internal_error` | Anything unexpected |
+| 503 | `collection_busy` | Something else, such as Anki itself, has the collection open |
+| 503 | `sync_failed` | The AnkiWeb sync before an upload failed. Nothing is applied |
+| 503 | `needs_attention` | AnkiWeb wants a full sync, which the server never does. Nothing is applied |
+
+`POST /api/v1/reviews`, `POST /api/v1/bundles` and `GET /api/v1/status` open the collection, so they can answer
+`collection_busy`. The device treats that code the same way from any endpoint: try again later.
+
+### `POST /api/v1/reviews`
+
+Request:
+
+```json
+{"device_id": "t4-1",
+ "reviews": [{"review_id": "9f1c0a5be2d44c7a8b3e6f0d12a4c789", "bundle_id": "b1", "card_id": "1700000000000",
+              "rating": 3, "answered_at_ms": 1790000000000, "time_exact": true, "time_taken_ms": 4200}]}
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `device_id` | string, 1 to 64 characters | Which device this is |
+| `reviews` | array, 0 to 200 items | In the order they were answered. The device sends at most 50 at a time |
+| `review_id` | string, 32 lowercase hex digits | Random, made on the device when the card is answered, and never changed |
+| `bundle_id` | string | The bundle the card came from |
+| `card_id` | string | |
+| `rating` | integer | 1 Again, 2 Hard, 3 Good, 4 Easy |
+| `answered_at_ms` | integer, ms since 1970 | When it was answered |
+| `time_exact` | boolean | `false` if the device didn't know the time and estimated it |
+| `time_taken_ms` | integer, ms, 0 or more | How long the answer took |
+
+The server keeps the time it gives Anki no later than now and no earlier than when the bundle was made.
+
+Reply 200, with one result for each review, in the same order:
+
+```json
+{"results": [{"review_id": "9f1c0a5be2d44c7a8b3e6f0d12a4c789", "status": "applied", "reason": null}]}
+```
+
+| `status` | `reason` | Meaning |
+| --- | --- | --- |
+| `applied` | `null` | Added to Anki's history |
+| `duplicate` | `null` | This `review_id` was already dealt with |
+| `skipped` | `reviewed_elsewhere` | The card was reviewed somewhere else after the bundle was made |
+| `skipped` | `suspended` | The card is now suspended |
+| `rejected` | `card_missing` | The card no longer exists |
+| `rejected` | `bad_rating` | `rating` is an integer outside 1 to 4 |
+| `rejected` | `unknown_bundle` | The server has no record of this card in that bundle |
+
+The server keeps its record of which cards each bundle held after it deletes the bundle's files, so a review can
+be uploaded days later.
+
+**The device deletes a review only when its ID comes back with one of the four statuses. Any other reply, or no
+reply: it keeps them all** and sends them again, with the same IDs.
+
+### `POST /api/v1/bundles`
+
+Request: `{"limit": 100}`. `limit` is the most cards to include, an integer from 1 to 200.
+
+Reply 202: `{"bundle_id": "b1", "status": "building"}`.
+
+A bundle takes over a minute to make, so it isn't one long request. The server makes one at a time: asking again
+while one is building returns that one's ID. It keeps the last 3 bundles.
+
+### `GET /api/v1/bundles/<id>`
+
+Reply 200: `{"status": "building", "done": 12, "total": 100, "error": null}`.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `status` | `building`, `ready` or `failed` | |
+| `done` | integer | Cards made so far |
+| `total` | integer | Cards in the bundle; 0 until they're chosen |
+| `error` | string or `null` | An error code from the table above when `failed`, else `null` |
+
+### `GET /api/v1/bundles/<id>/manifest`
+
+```json
+{"version": 1, "bundle_id": "b1", "created_at_ms": 1790000000000,
+ "pack_size": 37000, "pack_sha256": "<64 lowercase hex digits>",
+ "cards": [{"card_id": "1700000000000", "front": [[0, 9000]], "back": [[9000, 14000], [23000, 14000]],
+            "back_start": 0, "steps_left": 1, "fail_steps": 1}]}
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `version` | integer, 1 | |
+| `created_at_ms` | integer, ms since 1970 | When the cards were chosen |
+| `pack_size` | integer, bytes | |
+| `pack_sha256` | string | SHA-256 of the whole pack, lowercase hex |
+| `cards` | array | In study order, each card once. Empty when nothing is due |
+| `front`, `back` | array of `[offset, length]` integers, in bytes | One per page of that side, top to bottom, at least one. Each is one JPEG inside the pack |
+| `back_start` | integer, from 0 | The index in `back` of the page where the answer starts |
+| `steps_left` | integer, 1 or more | Passes that finish the card this session |
+| `fail_steps` | integer, 1 or more | What `steps_left` becomes after Again |
+
+`steps_left` is 1 for a review card, and the remaining learning steps for a new or learning card. Each rating
+does this:
+
+| Rating | `steps_left` |
+| --- | --- |
+| Again | becomes `fail_steps` |
+| Hard | finishes the card if it's 1, otherwise unchanged |
+| Good | goes down by 1; at 0 the card is finished |
+| Easy | finishes the card |
+
+### `GET /api/v1/bundles/<id>/pack`
+
+The JPEGs back to back, as `application/octet-stream`. Each page is a 320x240 baseline JPEG (the device can't
+decode progressive ones). Without `Range`: 200 and the whole pack. With `Range: bytes=<first byte>-`: 206 with
+`Content-Range`, so a broken download resumes.
+
+### `GET /api/v1/status`
+
+```json
+{"server_time_ms": 1790000000000, "due": 42, "ankiweb": "off", "message": ""}
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `server_time_ms` | integer, ms since 1970 | The device sets its clock from this |
+| `due` | integer | Cards there are to study today, new ones included, within Anki's limits |
+| `ankiweb` | string | `off` (sync not turned on), `ok`, `error` (the last sync failed) or `needs_attention` |
+| `message` | string | A plain sentence about the AnkiWeb state, or empty |
+
+### How the device syncs
+
+1. Set the clock from `/api/v1/status`. If this run started without knowing the time, correct its unsent answers
+   and mark them exact.
+2. Upload unsent reviews in batches of 50, removing only the ones the server named.
+3. If none are left unsent, ask for a new bundle, poll it, and download the manifest and pack, resuming if the
+   download breaks. Otherwise don't download a new one.
+4. Switch to the new bundle only after the pack's SHA-256 matches. The old one stays usable until then.
+
+## Files
+
+| Path | What it is |
+| --- | --- |
+| `sync_server.py` | How the server is started |
+| `server/` | The server's code |
+| `tests/` | The server's tests |
+| `firmware/` | PlatformIO project: `lib/core` (device logic, no Arduino code), `src` (the T4), `sim` (the simulator) |
+| `cad/` | The case, in build123d, as its own uv project |
+| `docs/` | This file and the guides |
+
+`server/`, `tests/`, `firmware/` and `cad/` are added by later tickets.
+
+## Decisions
+
+Each ticket that decides something adds a `### <ticket> (<date>)` block at the end of this section. A decision
+that changes an earlier one says which, and the sections above are updated in the same PR.
+
+### ANKI-1 (2026-12-23): the user's own
+
+**Look** (the user approved the mockup)
+
+- White body, about 78 x 108 x 20 mm, screen wide at the top, four round buttons in a row below it. No logo, no
+  numbers or labels on the buttons, no separate black outline part (the screen's own black edge may show).
+- Buttons left to right, in AnkiDroid's colors: Again red `#d32f2f`, Hard blue-gray `#455a64`, Good green
+  `#4caf50`, Easy light blue `#03a9f4`. The Prusa Mini has no multicolor, so the caps are separate parts, printed
+  from a multi-color PLA sample pack. Close shades are fine.
+- Two small side buttons on the right: page up, page down. USB and the power button on the top edge.
+
+**Behavior**
+
+- Any front button flips the card, then the four buttons rate it. The card fills the whole screen: no rating
+  labels.
+- Holding page down syncs. Any front button wakes the device. After a long idle it turns fully off and the power
+  button turns it on.
+- A failed card comes back later in the session until it's passed.
+- All decks, following Anki's own daily limits and new cards, with a server setting to choose decks.
+- If a card was also reviewed somewhere else after the download, that review wins and the device's is skipped.
+- Setup is a text file on the SD card (Wi-Fi, server address, access key).
+- The server runs on the user's Mac now and may move to a cloud server later, so nothing may depend on being on
+  the same machine or network.
+
+**Out of scope:** audio, math, typing answers, a deck picker on the device, cloud hosting, HTTPS, undo,
+over-the-air updates.
+
+### ANKI-2 (2026-12-23): this document
+
+- Front button centers are 15.24 mm apart, 6 holes of 2.54 mm perfboard. The approved picture had 16 mm.
+- The mockup's side buttons are 4 mm apart, centered on the screen's height and across the body's depth.
+- Error codes `bad_request`, `unauthorized`, `not_found`, `not_ready`, `bad_range` and `internal_error`, and
+  `rejected` reasons `bad_rating` and `unknown_bundle`, complete the lists in the protocol.
+- A `limit` outside 1 to 200, or more than 200 reviews in one upload, is `bad_request` rather than trimmed.
+- A failed bundle's `error` is an error code, not a sentence.
+
+## Unconfirmed
+
+Check these on the real board. The case and firmware should leave room for each to be wrong.
+
+| What | Why it's unsure |
+| --- | --- |
+| Board size (66 x 43 x 12 mm), and where the holes, screen, USB, SD slot, buttons and header are | Not measured. The user has a T4 V1.3 but not to hand |
+| Screen size, 2.4" | LilyGO's drawing is `T4V1.3-2.4inch.dwg`, but the schematic names the panel `TM022HDH26`, which looks like a 2.2" part number |
+| Battery plug, 1.25 mm pitch | The schematic's connectors are labeled `PH-2-WO`, and PH is normally a 2.0 mm family. Measure the socket before buying |
+| Battery plug polarity | Sellers wire these both ways. Check against the board's marks with a multimeter |
+| PSRAM, 8 MB | The schematic's memory part is `PN18S32`, which may be 4 MB. The ESP32 maps only 4 MB directly either way, so don't rely on more |
+| How the board sits (USB on top, SD, plug and buttons left, antenna right) | Derived from LilyGO's pinout picture. Screen rotation depends on it |
+| Which button is the power button, and where it is | The schematic's `reset` switch is wired to both the IP5306's key input and the ESP32's reset |
+| The IP5306 answers over I2C, and how long it takes to switch off with `0x35` | Only some IP5306 chips have I2C. LilyGO's example comments call `0x37` the default next to the line that writes `0x35` |
+| Which end of the header is pin 1, and whether a header is fitted | Not on the schematic |
+| The board's own buttons | `T4_V13.h` and the schematic say 37, 38 and 39. The pin table in LilyGO's README disagrees; it's not used here |
+| Everything on real hardware, and the real AnkiWeb | Nothing here has been tried on either |
