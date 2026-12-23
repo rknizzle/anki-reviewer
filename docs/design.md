@@ -214,7 +214,7 @@ Request: `{"limit": 100}`. `limit` is the most cards to include, an integer from
 
 Reply 202: `{"bundle_id": "b1", "status": "building"}`.
 
-A bundle takes over a minute to make, so it isn't one long request. The server makes one at a time: asking again
+A bundle can take a minute to make, so it isn't one long request. The server makes one at a time: asking again
 while one is building returns that one's ID. It keeps the last 3 bundles.
 
 ### `GET /api/v1/bundles/<id>`
@@ -313,6 +313,26 @@ The server's own records are in `handheld.sqlite3`, next to the collection. Rows
 - **Leeches.** If a failed answer makes Anki suspend the card as a leech, the device's later answers for it are
   `skipped` as `suspended`, since Anki wouldn't have shown it again either.
 
+## Card pictures
+
+The server draws each side of a card in a headless browser and cuts it into 320x240 pages. `server/card.js` runs in the
+browser: it covers occlusions, fits the width and measures. `server/render.py` does the rest.
+
+- **Look.** 20 px text, black on white unless the card's own styles say otherwise. JPEG quality 85, never progressive.
+- **Paging.** Pages break between lines of text, table rows and pictures. A table row or box taller than half a screen
+  can break between its lines, and a picture is only cut if it's taller than a screen. If two columns have no gap at
+  the same height, a line that doesn't fit is left off the page and is on the next one whole, so some lines are on both.
+  There are no blank pages.
+- **Width.** Long lines of code and long words wrap. A wide table shrinks to fit, down to 60%, and after that its words
+  break.
+- **Image occlusion.** The image fits one screen with its header. If that makes it less than half its natural size, the
+  next page is a close-up, twice as big, around the shape being asked. Both sides do this.
+- **Never show the answer.** Each occlusion front is checked in the finished picture: hiding the image must change
+  nothing where the masks are. If it does, or anything about the masks is in doubt, the card is left out of the bundle.
+- **Placeholders.** Sounds are removed. Where Anki would ask for a typed answer, the front has nothing and the back has
+  the answer.
+- **Time.** A card gets 5 seconds, for both sides together.
+
 ## Files
 
 | Path | What it is |
@@ -393,6 +413,21 @@ over-the-air updates.
   limits hold.
 - A card in a cramming deck that doesn't reschedule has `steps_left` and `fail_steps` of 1, because Anki sends it
   home after one pass and a second would be a real review.
+
+### ANKI-4 (2026-12-23): card pictures
+
+- The rules under [Card pictures](#card-pictures).
+- Occlusions are drawn as Anki 25.09.5 draws them, by our own code. Its source has no tag of its own: the package was
+  built from commit `217701ba`, whose occlusion code is the same as tag `25.09.4`.
+- Two differences from Anki. On the back, a mask that overlaps the answer is cut away from it, because the device has no
+  "Toggle Masks" button. And a template that changes the shapes through `anki.imageOcclusion.setup()`'s callbacks is
+  ignored: the shapes are drawn as they are stored.
+- An occlusion whose image is missing is left out. This narrows ANKI-3's rule that a missing file doesn't leave a card
+  out, as does the older add-on's card if the picture of its masks is missing.
+- The older add-on's cards aren't scaled to one screen and get no close-up. Their masks are a picture, so the server
+  can't tell which one is being asked.
+- A card is also left out if either side has nothing to show (such as only a sound), if it isn't drawn within 5 seconds
+  (such as a web picture that never arrives), or if a side is over 66 screens long.
 
 ## Unconfirmed
 
