@@ -127,6 +127,7 @@ def test_the_first_start_makes_a_private_key_and_prints_it_once(tmp_path, capsys
     assert config.access_key in capsys.readouterr().out
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert (config.port, config.collection_dir, config.decks) == (3345, tmp_path / "db", [])
+    assert config.ankiweb is None
 
     assert load_config(tmp_path) == config
     assert capsys.readouterr().out == ""
@@ -143,11 +144,22 @@ def test_a_copied_example_gets_a_key_and_keeps_its_settings(tmp_path):
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
-@pytest.mark.parametrize("text", ["{", "[]", '{"port": "x"}', '{"port": true}', '{"decks": "A"}', '{"access_key": 1}'])
+@pytest.mark.parametrize("text", ["{", "[]", '{"port": "x"}', '{"port": true}', '{"decks": "A"}', '{"access_key": 1}', '{"ankiweb": 1}',
+                                  '{"ankiweb_endpoint": "ftp://x/"}', '{"ankiweb_endpoint": null}'])
 def test_bad_settings_are_explained(tmp_path, text):
     (tmp_path / "server_config.json").write_text(text)
     with pytest.raises(ConfigError):
         load_config(tmp_path)
+
+
+def test_ankiweb_settings(tmp_path):
+    def load(**settings):
+        (tmp_path / "server_config.json").write_text(json.dumps({"access_key": "k", **settings}))
+        return load_config(tmp_path).ankiweb
+
+    assert load(ankiweb=False, ankiweb_endpoint="http://127.0.0.1:1/") is None
+    assert load(ankiweb=True).endpoint == ""
+    assert load(ankiweb=True, ankiweb_endpoint="http://127.0.0.1:1").endpoint == "http://127.0.0.1:1/"
 
 
 def test_sync_server_has_an_app(tmp_path, monkeypatch):

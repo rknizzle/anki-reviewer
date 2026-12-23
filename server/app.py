@@ -7,6 +7,7 @@ import time
 from flask import Flask, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException, RequestedRangeNotSatisfiable
 
+from server.ankiweb import AnkiWeb
 from server.bundles import MANIFEST, PACK, Bundles
 from server.collection import open_collection
 from server.config import Config
@@ -26,7 +27,8 @@ def create_app(config: Config) -> Flask:
     # No static folder: it would show files to anyone on the network.
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
-    bundles = Bundles(config)
+    ankiweb = AnkiWeb(config)
+    bundles = Bundles(config, ankiweb)
 
     @app.before_request
     def check_key():
@@ -39,12 +41,13 @@ def create_app(config: Config) -> Flask:
     def status():
         with open_collection(config.collection_dir) as col:
             due = count_due(col, config.decks)
-        return jsonify(server_time_ms=int(time.time() * 1000), due=due, ankiweb="off", message="")
+        state, message = ankiweb.status()
+        return jsonify(server_time_ms=int(time.time() * 1000), due=due, ankiweb=state, message=message)
 
     @app.post("/api/v1/reviews")
     def upload_reviews():
         upload = parse_upload(_json_body())
-        return jsonify(results=apply_upload(config.collection_dir, upload))
+        return jsonify(results=apply_upload(config.collection_dir, upload, ankiweb))
 
     @app.post("/api/v1/bundles")
     def make_bundle():

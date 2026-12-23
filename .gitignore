@@ -1,5 +1,6 @@
 # AnkiWeb login
 anki_credentials.json
+ankiweb_login.json*
 
 # Personal Anki collections, media and backups
 db/
@@ -23,3 +24,4 @@ __pycache__/
 server_config.json
 bundle_cache/
 handheld.sqlite3*
+handheld-backups/

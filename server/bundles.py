@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from server.ankiweb import AnkiWeb
 from server.collection import media_dir, open_collection
 from server.config import Config
 from server.errors import NotFound, NotReady, ServerError
@@ -22,6 +23,8 @@ from server.render import CardHtml, Renderer, read_card
 log = logging.getLogger(__name__)
 
 KEEP = 3
+COLLECTION_WAIT_S = 120  # nobody is waiting for a reply here, so give a slow sync time to finish
+MEDIA_WAIT_S = 120
 MANIFEST = "manifest.json"
 PACK = "pack.bin"
 _ID = re.compile(r"[0-9]{13}-[0-9a-f]{8}")  # when it was asked for, so that names sort by age, and a random part
@@ -38,8 +41,9 @@ class _Job:
 
 
 class Bundles:
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, ankiweb: AnkiWeb):
         self._config = config
+        self._ankiweb = ankiweb
         self._cache = config.cache_dir
         self._lock = threading.Lock()  # guards the two below and what's in the cache folder
         self._building: Optional[_Job] = None
@@ -95,6 +99,8 @@ class Bundles:
         try:
             temporary.mkdir()
             created_at_ms, cards = self._read_cards(job, limit)
+            if cards:
+                self._ankiweb.sync_media(MEDIA_WAIT_S)  # the pictures on them. This leaves the collection free
             self._write(job, temporary, created_at_ms, cards)
             with self._lock:
                 temporary.rename(self._cache / job.bundle_id)
@@ -115,7 +121,9 @@ class Bundles:
     def _read_cards(self, job: _Job, limit: int) -> Tuple[int, List[Tuple[ChosenCard, CardHtml]]]:
         """Chooses the cards and reads them in one opening, so that nothing can change in between."""
         directory = self._config.collection_dir
-        with open_collection(directory) as col:
+        with open_collection(directory, wait_s=COLLECTION_WAIT_S) as col:
+            # If this fails, the cards here are still worth studying: an upload checks again for reviews done elsewhere.
+            self._ankiweb.try_sync(col)
             created_at_ms = _now_ms()
             chosen = choose_cards(col, self._config.decks, limit)
             cards = []

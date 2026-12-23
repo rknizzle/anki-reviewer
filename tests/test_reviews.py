@@ -88,6 +88,8 @@ def test_a_server_killed_after_ankis_write_counts_once(anki, device, record_bund
 import json, os, signal, sys
 from pathlib import Path
 from server import ledger, reviews
+from server.ankiweb import AnkiWeb
+from server.config import Config
 folder, body = Path(sys.argv[1]), json.loads(sys.argv[2])
 calls = []
 owner = ledger.Ledger if {killed_in!r} == "finish" else reviews
@@ -98,7 +100,7 @@ def die_on_the_second(*args):
         os.kill(os.getpid(), signal.SIGKILL)
     return real(*args)
 setattr(owner, {killed_in!r}, die_on_the_second)
-reviews.apply_upload(folder, reviews.parse_upload(body))
+reviews.apply_upload(folder, reviews.parse_upload(body), AnkiWeb(Config("key", folder, folder)))
 """
     body = json.dumps({"device_id": "t4-1", "reviews": answers})
     done = subprocess.run([sys.executable, "-W", "ignore", "-c", script, str(anki.folder), body], cwd=ROOT)

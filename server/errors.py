@@ -31,3 +31,13 @@ class NotReady(ServerError):
 class CollectionBusy(ServerError):
     status = 503
     code = "collection_busy"
+
+
+class SyncFailed(ServerError):
+    status = 503
+    code = "sync_failed"
+
+
+class NeedsAttention(ServerError):
+    status = 503
+    code = "needs_attention"

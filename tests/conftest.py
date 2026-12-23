@@ -1,10 +1,17 @@
 """Everything here uses throwaway collections in temporary folders."""
 
+import os
 import time
 import uuid
 
+# If a test ever tried to sync with the real AnkiWeb, this stops it leaving the computer: nothing listens there. It has
+# to be set before Anki makes its first connection, and the processes that tests start get it too.
+os.environ.update({name: "http://127.0.0.1:9" for name in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")})
+os.environ.update({name: "127.0.0.1,localhost" for name in ("NO_PROXY", "no_proxy")})
+
 import pytest
 from anki.collection import Collection
+from anki._backend import RustBackend
 from anki.consts import CARD_TYPE_REV, QUEUE_TYPE_REV
 
 from server import bundles as bundles_module
@@ -163,6 +170,38 @@ def review(card_id, rating=3, bundle_id="b1", answered_at_ms=None, **changes):
         "time_taken_ms": 4200,
     }
     return {**fields, **changes}
+
+
+@pytest.fixture(autouse=True)
+def only_local_syncs(monkeypatch):
+    """Fails any test that syncs with anything but a server on this computer, or that replaces what's on a server.
+
+    The code under test turns errors into replies, so raising isn't enough: the test is also failed at the end.
+    """
+    wrong = []
+
+    def guard(name, endpoint_of):
+        real = getattr(RustBackend, name)
+
+        def checked(self, *args, **kwargs):
+            endpoint = endpoint_of(*args, **kwargs)
+            if not endpoint.startswith("http://127.0.0.1:"):
+                wrong.append(f"{name} would have gone to {endpoint or 'the real AnkiWeb'}")
+                raise AssertionError(wrong[-1])
+            if name == "full_upload_or_download" and args[0].upload:
+                wrong.append("a full upload")
+                raise AssertionError(wrong[-1])
+            return real(self, *args, **kwargs)
+
+        monkeypatch.setattr(RustBackend, name, checked)
+
+    guard("sync_login", lambda request: request.endpoint)
+    guard("sync_status", lambda auth: auth.endpoint)
+    guard("sync_media", lambda auth: auth.endpoint)
+    guard("sync_collection", lambda auth, sync_media: auth.endpoint)
+    guard("full_upload_or_download", lambda request: request.auth.endpoint)
+    yield wrong
+    assert not wrong
 
 
 @pytest.fixture

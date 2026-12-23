@@ -16,6 +16,7 @@ from anki.errors import NotFoundError
 from anki.scheduler.v3 import CardAnswer
 from anki.scheduler_pb2 import CountsForDeckTodayResponse
 
+from server.ankiweb import AnkiWeb
 from server.collection import open_collection
 from server.errors import BadRequest
 from server.ledger import APPLIED, PENDING, REJECTED, SKIPPED, Ledger
@@ -112,17 +113,26 @@ def _is_unicode(text: str) -> bool:
 # Applying it
 
 
-def apply_upload(collection_dir: Path, upload: Upload) -> List[dict]:
-    """Applies the reviews in order and returns one result for each."""
+def apply_upload(collection_dir: Path, upload: Upload, ankiweb: AnkiWeb) -> List[dict]:
+    """Syncs, applies the reviews in order, syncs again, and returns one result for each review.
+
+    If the first sync fails, this raises and applies nothing: without the reviews done elsewhere, a card reviewed on
+    the phone would be answered twice. If the second fails, the reviews are in Anki all the same, and the next sync
+    sends them.
+    """
     # Everything, the ledger included, happens while the collection is open: a device that gave up waiting may
     # send the same upload again while the first is still being applied.
+    # The syncs are in the same opening, so nothing can change the collection in between.
     with open_collection(collection_dir) as col, Ledger(collection_dir) as ledger:
+        ankiweb.sync(col)
         results = []
         for review in upload.reviews:
             status, reason = _apply_once(col, ledger, upload.device_id, review)
             if status in (SKIPPED, REJECTED):
                 log.warning("Review %s of card %s: %s, %s", review.review_id, review.card_id, status, reason)
             results.append({"review_id": review.review_id, "status": status, "reason": reason})
+        if any(result["status"] == APPLIED for result in results):
+            ankiweb.try_sync(col)
         return results
 
 

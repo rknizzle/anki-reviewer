@@ -2,5 +2,6 @@
   "access_key": "",
   "port": 3345,
   "collection_dir": "db",
-  "decks": []
+  "decks": [],
+  "ankiweb": false
 }
