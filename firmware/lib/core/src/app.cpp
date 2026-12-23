@@ -283,7 +283,7 @@ void App::showStorageProblem(After after) {
       break;
     case StorageProblem::kFull:
       title = "SD card full";
-      text = "Make room on it from a computer, put it back, then press a colored button.";
+      text = "Make room on the SD card from a computer, put it back, then press a colored button.";
       break;
     case StorageProblem::kFailed:
       text = "The SD card can't be read or written. Take it out, put it back, then press a colored button.";

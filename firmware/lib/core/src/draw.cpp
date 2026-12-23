@@ -67,10 +67,10 @@ int drawBlock(JDEC* decoder, void* pixels, JRECT* place) {
 void drawArrow(Display& display, int y, int direction) {
   // White around it, so that it also shows on a dark card.
   constexpr int kMiddle = kScreenWidth - 6;
-  for (int row = -1; row < 5; ++row) {
-    int half = row < 0 ? 5 : 5 - row;
+  for (int row = -1; row < 6; ++row) {
+    int half = row < 0 ? 5 : 5 - std::max(0, row - 1);
     display.fill(kMiddle - half, y + direction * row, half * 2 + 1, 1, kWhite);
-    if (row >= 0 && row < 4) display.fill(kMiddle - (3 - row), y + direction * row, (3 - row) * 2 + 1, 1, kAgainColor);
+    if (row >= 0 && row < 5) display.fill(kMiddle - (4 - row), y + direction * row, (4 - row) * 2 + 1, 1, kAgainColor);
   }
 }
 

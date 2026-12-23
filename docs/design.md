@@ -41,9 +41,13 @@ The side buttons are page up and page down. USB and the power button are on the 
 ### Behavior
 
 - Any front button flips the card, then the four buttons rate it. The card fills the whole screen, with no rating
-  labels. Page up and page down move within a side.
+  labels. Page up and page down move within a side, and a small arrow in the right margin shows there's more above or
+  below. For 300 ms after a flip the front buttons do nothing, so a double press can't rate the card.
 - The back opens on the page where the answer starts. A rating may be given from any page of the back.
-- Holding page down syncs.
+- Holding page down syncs, from any screen. Page up cancels it.
+- Turning on shows the home screen: cards left, answers to send, battery and last sync. A front button starts.
+- Problems are plain sentences that say what to do. If an answer can't be saved, the device says so and stays there
+  until it is.
 - Any front button wakes the device. After a long idle it turns fully off, and the power button turns it on.
 - Cards are studied in the manifest's order. A card with passes left comes back after 10 other cards, or at the
   end. A failed card keeps coming back until it's passed.
@@ -286,10 +290,54 @@ decode progressive ones). Without `Range`: 200 and the whole pack. With `Range: 
 
 1. Set the clock from `/api/v1/status`. If this run started without knowing the time, correct its unsent answers
    and mark them exact.
-2. Upload unsent reviews in batches of 50, removing only the ones the server named.
-3. If none are left unsent, ask for a new bundle, poll it, and download the manifest and pack, resuming if the
-   download breaks. Otherwise don't download a new one.
-4. Switch to the new bundle only after the pack's SHA-256 matches. The old one stays usable until then.
+2. Upload unsent reviews in batches of 50, waiting up to 60 seconds for each reply. Mark only the ones the server
+   named as sent. If there were any, ask for the status again: its time is later than all of those answers.
+3. If none are left unsent, ask for a new bundle, poll it for as long as it's `building`, and download the manifest and
+   pack, resuming if the download breaks. Otherwise don't download a new one. A 404 means ask for another.
+4. Refuse a bundle whose `created_at_ms` is before the last status, and ask again. The server gives the same bundle to
+   everyone who asks while it's being made, and one whose cards were chosen before the upload would bring them back.
+5. Switch to the new bundle only after the pack's SHA-256 matches. The old one stays usable until then, with its
+   progress. A pack that doesn't match is downloaded once more, then given up on.
+
+A download that was interrupted is carried on by the next sync, if nothing has been answered since and it's less than an
+hour old.
+
+## On the SD card
+
+All files are in the root of the card (FAT32). `config.txt` is the user's, and the device makes the rest.
+
+| File | What it is |
+| --- | --- |
+| `config.txt` | The settings: `wifi_ssid`, `wifi_password`, `server_url` and `access_key`, as `name = value` lines. `firmware/config.example.txt` is an example |
+| `reviews_a.log` or `reviews_b.log` | The journal. Usually only one of them exists |
+| `manifest_a.json` and `pack_a.bin`, `manifest_b.json` and `pack_b.bin` | The bundle in use, and room for the next one |
+
+### The journal
+
+The one record of everything that has to survive a power cut. One line for each event, added to the end and flushed
+before the next card shows. A line is a letter, its fields, and the CRC-32 (8 hex digits) of everything before the last
+space, all separated by single spaces.
+
+| Line | Fields | Meaning |
+| --- | --- | --- |
+| `R` | `review_id bundle_id card_id rating answered_at_ms time_exact time_taken_ms` | An answer that hasn't been sent. `time_exact` is 0 or 1 |
+| `S` | `review_id bundle_id card_id rating` | An answer the server has dealt with |
+| `B` | `bundle_id slot now_ms` | This bundle is in use from here on. `slot` is `a` or `b` |
+| `D` | `bundle_id floor_ms` | A download was started. Its cards must have been chosen at `floor_ms` or later. `- 0` gives it up |
+| `C` | `estimated_ms` | The clock had lost the time. Answers after this have estimated times, until a sync corrects them |
+| `T` | `now_ms` | A time to carry on from |
+| `J` | `generation` | The lines above are everything the older file had |
+
+- **Progress** is the `R` and `S` lines of the bundle in use, applied to its manifest in order. So a session carries on
+  after an upload that works and a download that doesn't, and a power cut can't make a finished card come back.
+- **Switching bundles** is adding one `B` line. `S` lines of older bundles mean nothing from then on, and are dropped the
+  next time the journal is rewritten. `R` lines of any bundle stay until the server has named them.
+- **A damaged line** is skipped. What's added after it starts on a new line. A last line that only lacks its newline
+  counts. The same `R` line twice in a row counts once: that's a save that was repeated because the first one failed.
+- **Rewriting** (marking answers as sent, correcting times, dropping old lines) writes the whole journal to the other
+  file, reads it back, adds the `J` line and then deletes the older file. A file without a `J` line isn't finished and is
+  ignored; if both have one, the higher generation wins. So at every moment exactly one file is in charge.
+- After any failed write the journal is read again before anything else is written to it.
 
 ## Applying reviews
 
@@ -369,11 +417,24 @@ browser: it covers occlusions, fits the width and measures. `server/render.py` d
 | `handheld.sqlite3`, `handheld-backups/` | Next to the collection: the server's records, and its daily backups. Not in git |
 | `bundle_cache/` | The last 3 bundles. Not in git, and safe to delete while the server is stopped |
 | `tests/` | The server's tests |
-| `firmware/` | PlatformIO project: `lib/core` (device logic, no Arduino code), `src` (the T4), `sim` (the simulator) |
+| `scripts/check.py` | Runs every check at the same time |
+| `firmware/` | PlatformIO project: `lib/core` (device logic, no Arduino code), `lib/tjpgd` (JPEG decoder), `src` (the T4), `sim` (the simulator), `test` (tests of `lib/core`) |
 | `cad/` | The case, in build123d, as its own uv project |
 | `docs/` | This file and the guides |
 
-`firmware/` and `cad/` are added by later tickets.
+`firmware/src` and `cad/` are added by later tickets.
+
+### Libraries
+
+The firmware's, with exact versions in `firmware/platformio.ini`:
+
+| Library | Used for | License |
+| --- | --- | --- |
+| ArduinoJson 7.4.3 | JSON | MIT |
+| TJpgDec R0.03, copied into `firmware/lib/tjpgd` from TJpg_Decoder 1.1.0 | Drawing pages | Its own: free for any use if the notice stays in the source |
+| Aileron Regular, made into `font.cpp` from the copy in Pillow | Text on the device's own screens | CC0 |
+| doctest 2.4.12 | Tests only | MIT |
+| libcurl and zlib, macOS's own | Simulator only | curl, zlib |
 
 ## Decisions
 
@@ -475,6 +536,28 @@ over-the-air updates.
 - The state in `/api/v1/status` isn't saved. After a restart it's `ok`, with a message that nothing has synced yet.
 - The login key is kept with the sync address it belongs to, and never sent to another. AnkiWeb can move an account to
   another of its addresses, and that one is remembered too.
+
+### ANKI-6 (2026-12-23): the device app and the simulator
+
+- The file names, the journal's format and its rules under [On the SD card](#on-the-sd-card).
+- The journal alternates between two files instead of being replaced by a rename. On FAT, a power cut during a rename can
+  leave two names for the same data, and then deleting either one destroys both.
+- Sent answers of the bundle in use stay in the journal. Without them, an upload that works before a download that
+  doesn't would bring finished cards back, to be answered again under new IDs.
+- The device refuses a bundle whose cards were chosen before its last upload (step 4 of
+  [How the device syncs](#how-the-device-syncs)). Asking for the status a second time gives it a time from the server's
+  own clock to compare with, so the device's clock doesn't matter.
+- The pack is checked by reading it back from the SD card, so a card that loses what it's given is found too.
+- If the SD card fills up during a download, what has arrived is deleted, so that there's room for answers.
+- The device always asks for 200 cards, the most the protocol allows. Anki's daily limits decide how many there are.
+- Every rating counts for the session, whatever the server makes of it: a `skipped` or `rejected` answer doesn't bring
+  its card back.
+- "Last synced" is how long ago, not a time of day, because the device doesn't know its time zone. While its clock is
+  estimated, it says "over", since it doesn't know how long it was off.
+- `server_url` is `http://` and a host, with no path.
+- `lib/core` draws every screen itself, text included, so the simulator's pictures are what the T4 will show.
+- `lib/core` doesn't handle sleep. ANKI-7 can turn the device back on with `App::begin()`, which shows the home screen
+  with the same card next.
 
 ## Unconfirmed
 

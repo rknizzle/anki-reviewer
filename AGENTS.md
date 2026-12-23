@@ -8,8 +8,9 @@ them, reviews them offline and sends the answers back.
 server talk, the file layout and the decisions so far. If you change one of its decisions, update its Decisions
 section, and the sections it affects, in the same PR.
 
-It isn't all built yet. Today there is only the server: it makes bundles of today's cards for download and applies
-reviews, following the protocol in the design doc. It can also sync with AnkiWeb, which is off by default.
+It isn't all built yet. Today there are the server, which makes bundles of today's cards for download, applies reviews
+and can sync with AnkiWeb (off by default), and the device's logic, which runs in a simulator on the Mac. There is
+nothing for the T4 itself yet.
 
 ## Never touch the real collection
 
@@ -20,13 +21,15 @@ They are gitignored and can't be recovered from git.
 - Never copy, symlink, edit or delete the main checkout's `db/`, `db2/` or `db-backup/`, and don't start the
   server or run the scripts there: `POST /api/v1/reviews` changes card scheduling for good.
 - Never read, print or commit `anki_credentials.json` (the AnkiWeb login) or `ankiweb_login.json` (its login key), or
-  commit `server_config.json` (the server's access key). The GitHub repo is public.
+  commit `server_config.json` (the server's access key) or a `config.txt` (the device's Wi-Fi password and key). The
+  GitHub repo is public.
 - Never contact the real AnkiWeb. Use Anki's own sync server on this computer, as below.
 
 ## Stack
 
 - Python 3.9 in `venv/`, Flask served by waitress, the official `anki` package, Playwright (headless Chromium),
   Pillow and pytest.
+- The firmware is C++17 in PlatformIO 6.2 (`pio`), with doctest. Every library version is exact.
 - No frontend app, database migrations, CI or deploy.
 
 | Path | What it is |
@@ -41,6 +44,11 @@ They are gitignored and can't be recovered from git.
 | `server/reviews.py`, `server/ledger.py` | Apply an upload exactly once; the records that make that possible |
 | `server/ankiweb.py` | Syncs with AnkiWeb, and the `status`, `sync` and `first-download` commands |
 | `tests/` | pytest tests, on temporary collections |
+| `scripts/check.py` | The check: runs all of its parts at the same time |
+| `firmware/lib/core/` | Everything the device does, without the hardware. `platform.h` is what it needs from the hardware, `journal.cpp` keeps the answers, `sync.cpp` talks to the server, and `app.cpp` has the screens and buttons |
+| `firmware/lib/tjpgd/` | A JPEG decoder by ChaN, copied unchanged. Don't edit it |
+| `firmware/sim/` | The simulator |
+| `firmware/test/test_core/` | Tests of `lib/core`. `fakes.h` has an SD card, a server and a user that go wrong on purpose |
 | `docs/` | The design doc and drawings |
 | `exporter_poc.py` | The proof of concept it grew from; renders one due card to `export_output/` |
 | `verify_scheduling.py` | Rates two due cards in a copy of the collection and prints the scheduling change |
@@ -63,15 +71,24 @@ Factory worktrees are set up already (`[worktrees] setup` in `factory.toml`). By
 uv venv --python 3.9 venv
 uv pip install --python venv/bin/python -r requirements.txt pytest pytest-xdist
 venv/bin/playwright install chromium
+pio pkg install -d firmware
 ```
 
 Check, which must pass before a PR:
 
 ```sh
-uvx ruff@0.17.8 check --select E9,F63,F7,F82 . && venv/bin/python -W ignore -m pytest -q -n 4 --dist worksteal
+python3 scripts/check.py
 ```
 
-The tests run in 4 processes, so no test may rely on another, on a fixed port or on a file outside its own temporary
+It runs these at the same time, and fails if any of them does. To run one alone:
+
+```sh
+uvx ruff@0.17.8 check --select E9,F63,F7,F82 .
+venv/bin/python -W ignore -m pytest -q -n 4 --dist worksteal
+pio test -d firmware -e native
+```
+
+pytest runs in 4 processes, so no test may rely on another, on a fixed port or on a file outside its own temporary
 folder, and a test's parameters can't be random. Leave out `-n 4 --dist worksteal` to debug one test.
 
 Ruff's default rules report existing problems. Don't fix those in an unrelated ticket.
@@ -84,6 +101,11 @@ browser, for tests that aren't about pictures. `tests/test_ankiweb.py` syncs wit
 `only_local_syncs` fixture fails any test that would sync with anything else or do a full upload. A change to what an
 endpoint does also needs a try on a running server, as below. `raspberry_pi_v1_archive/test_anki.py` is a script, not
 a test.
+
+`pio test` covers `firmware/lib/core`. Its tests cut the power, fail the SD card and lose requests at every single point
+of a session, and check that every answer reaches Anki once. A change to `journal.cpp`, `sync.cpp` or `session.cpp` needs
+its new cases in those sweeps (`runEverything` in `test_app.cpp`). `tests/test_simulator.py` builds the simulator and
+runs it against the real server.
 
 Two traps in the `anki` package: import `anki.collection` before any other `anki` module (`server/__init__.py` does),
 and don't answer cards in the same opening of the collection that built the study queue.
@@ -152,6 +174,24 @@ From the root of a worktree, never the main checkout.
 5. Stop the server process you started. To seed again, first run `test -f .git && rm -rf db`. The `test` keeps
    it from deleting the real collection in the main checkout.
 
+## Running the simulator
+
+With the server running as above:
+
+```sh
+pio run -d firmware -e sim
+mkdir -p "$TMPDIR/sd" "$TMPDIR/screens"
+cp firmware/config.example.txt "$TMPDIR/sd/config.txt"   # then set server_url and access_key
+sim() { firmware/.pio/build/sim/program --sd "$TMPDIR/sd" --out "$TMPDIR/screens" "$@"; }
+sim hold-down                                # sync
+sim good good wait 500 again                 # start, flip, rate
+sim --interactive                            # with the keyboard, in a terminal at least 160 wide
+sim --help                                   # every command, including power cuts and other faults
+```
+
+Each run starts as if the device had just been turned on, and the folder is all it remembers. After a change to a screen,
+look at its PNG in the `--out` folder.
+
 ## High-risk areas
 
 Rate a ticket `risk:high` if it changes:
@@ -160,6 +200,8 @@ Rate a ticket `risk:high` if it changes:
   the user's review history. Never write to `revlog` directly.
 - The records in `handheld.sqlite3` (`server/ledger.py`): a wrong row counts a review twice or loses it. The device
   deletes a review on any of the four statuses, so a wrong `skipped` or `rejected` loses an answer for good.
+- The device's record of answers: `firmware/lib/core/src/journal.cpp`, `sync.cpp`, and what `app.cpp` does when a save
+  fails. A bug loses answers, or sends one twice under a new ID, which the server can't notice.
 - AnkiWeb sync or credentials (`server/ankiweb.py`): a full sync overwrites one side with the other. The only one in the
   code is `first-download`'s, into a collection with no cards. Never add another, and never a full upload.
 - Network exposure: the server listens on `0.0.0.0`. The access key check in `server/app.py` covers every request,
