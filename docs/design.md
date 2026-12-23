@@ -328,7 +328,8 @@ Off unless `server_config.json` has `"ankiweb": true`. [ankiweb.md](ankiweb.md) 
   can change it in between. If the first sync fails, nothing is applied, because "reviewed elsewhere" can't be judged.
   If the second fails, the reviews count all the same, the status says `error`, and the next sync sends them.
 - **Bundle.** The server syncs, then chooses the cards. Then it syncs media files for up to 120 seconds before drawing.
-  What hasn't arrived by then carries on arriving in the background.
+  What hasn't arrived by then carries on arriving in the background. Which file a picture's name means is decided when
+  its card is drawn, so files that have just arrived count.
 - **The collection stays free during a media sync**, so other requests are answered. During the rest of a sync they wait
   up to 10 seconds, then get `collection_busy`. A sync gives up after 20 seconds without a byte from AnkiWeb, and a login
   after 30.

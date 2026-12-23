@@ -129,7 +129,9 @@ def test_web_addresses_in_cards_are_left_alone(anki):
     card = anki.add_review_card(front=front)
     with anki.open() as col:
         shown = render.read_card(col, card)
-    assert front in shown.front and front in shown.back
+    renderer = render.Renderer(anki.folder / "collection.media")
+    for side in (shown.front, shown.back):
+        assert front in renderer._escape_media_names(side)
 
 
 def test_escaped_names_cant_reach_outside_the_media_folder(anki, device):

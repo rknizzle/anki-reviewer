@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import http.server
+import io
 import json
 import logging
 import os
@@ -20,6 +21,7 @@ from anki.collection import Collection  # has to come before the other anki modu
 from anki._backend import RustBackend
 from anki.sync_pb2 import FullUploadOrDownloadRequest, SyncAuth, SyncCollectionResponse
 from conftest import KEY, Anki, Device, review
+from PIL import Image
 
 import server.ankiweb as ankiweb_module
 from server import bundles as bundles_module
@@ -609,6 +611,29 @@ def test_pictures_arrive_before_the_cards_are_drawn(anki, device, phone, fake_re
     phone.sync()
     assert (_media(phone) / "from server.png").read_bytes() == b"server"
     assert ankiweb_status(device) == ("ok", "")
+
+
+def test_pictures_with_unusual_names_that_arrive_with_their_card_are_drawn(anki, device, phone, card, caplog):
+    phone.review(card)  # so that only the new card is due
+    # Not one with a "?": Anki doesn't sync those.
+    names = ["a%20b.png", "50%25.png", "C#.png", "two words.png", "caf\u00e9.png"]
+    for name in names:
+        Image.new("RGB", (40, 40), (255, 0, 0)).save(_media(phone) / name, "PNG")
+    added = phone.add_review_card(front="".join(f'<img src="{name}">' for name in names))
+    phone.sync()
+    assert not any((_media(anki) / name).exists() for name in names)
+
+    manifest = device.make_bundle()
+
+    assert [c["card_id"] for c in manifest["cards"]] == [str(added)]
+    assert {name for name in names if not (_media(anki) / name).exists()} == set()
+    assert [r.getMessage() for r in caplog.records if "media file" in r.getMessage()] == []
+    pack = device.get(f"/api/v1/bundles/{manifest['bundle_id']}/pack").data
+    start, length = manifest["cards"][0]["front"][0]
+    page = Image.open(io.BytesIO(pack[start : start + length])).convert("RGB")
+    red = sum(r > 200 and g < 60 and b < 60 for r, g, b in page.getdata())
+    # Compression blurs the edges a little. One picture missing would be 1600 fewer.
+    assert abs(red - len(names) * 40 * 40) < 800
 
 
 def test_slow_media_holds_up_neither_requests_nor_the_bundle_for_long(

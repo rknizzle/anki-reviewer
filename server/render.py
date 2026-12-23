@@ -10,8 +10,10 @@ from pathlib import Path
 from typing import Any, List, Match, NamedTuple, Optional, Tuple
 from urllib.parse import quote, unquote, urlsplit
 
+from anki._backend import RustBackend
 from anki.cards import Card
 from anki.collection import Collection
+from anki.media import MediaManager
 from anki.sound import strip_av_refs
 from PIL import Image, ImageChops, ImageDraw
 from playwright.sync_api import Error, Page, Route, TimeoutError, sync_playwright
@@ -44,7 +46,7 @@ class CardError(Exception):
 @dataclass(frozen=True)
 class CardHtml:
     card_id: int
-    front: str
+    front: str  # the page, with media file names as the card has them. render() makes addresses of them
     back: str
     is_occlusion: bool = False  # Anki's own image occlusion, which card.js has to draw
 
@@ -67,7 +69,7 @@ def read_card(col: Collection, card_id: int) -> CardHtml:
     front = _TYPE_ANSWER.sub("", strip_av_refs(output.question_text))
     back = _show_typed_answer(col, card, strip_av_refs(output.answer_text))
     is_occlusion = bool(_OCCLUSION.search(front))
-    front, back = (_page_html(_escape_media_names(col, side), output.css) for side in (front, back))
+    front, back = (_page_html(side, output.css) for side in (front, back))
     return CardHtml(card_id, front, back, is_occlusion)
 
 
@@ -95,24 +97,6 @@ def _typed_answer(col: Collection, card: Card, reference: str) -> str:
     if "cloze" in filters:
         text = col.extract_cloze_for_typing(text, card.ord + 1)
     return re.sub(r"\[sound:.*?\]", "", text)
-
-
-def _escape_media_names(col: Collection, text: str) -> str:
-    """Makes the media file names in a card's HTML work as addresses: `C# chord.png` has to be `C%23%20chord.png`."""
-    media = Path(col.media.dir())
-
-    def escape(match: Match) -> str:
-        name = unescape(match["fname"])
-        if not _is_file(media / name):
-            return match[0]
-        start, end = (at - match.start() for at in match.span("fname"))
-        return match[0][:start] + quote(name) + match[0][end:]
-
-    # Anki's own escaping leaves % and ? alone, since the name may be escaped already or be a web address. A name that
-    # is a file's exact name can't be either, so escape all of it first.
-    for pattern in col.media.html_media_regexps:
-        text = re.sub(pattern, escape, text)
-    return col.media.escape_media_filenames(text)
 
 
 def _is_file(path: Path) -> bool:
@@ -174,6 +158,9 @@ class Renderer:
 
     def __init__(self, media_dir: Path):
         self._media_dir = media_dir.resolve()
+        # Anki only escapes names with a collection open. An empty one in memory leaves the real one free.
+        self._anki = RustBackend()
+        self._anki.open_collection(collection_path=":memory:", media_folder_path="", media_db_path="")
 
     def __enter__(self) -> "Renderer":
         self._playwright = sync_playwright().start()
@@ -201,15 +188,34 @@ class Renderer:
             tab = _Tab(page, time.monotonic() + CARD_SECONDS)
             page.add_init_script(_CARD_JS)
             page.route("**/*", lambda route: self._answer_request(route, card.card_id, html))
-            html = card.front
+            html = self._escape_media_names(card.front)
             front, _start = _render_side(tab, "front", card.is_occlusion)
-            html = card.back
+            html = self._escape_media_names(card.back)
             back, back_start = _render_side(tab, "back", card.is_occlusion)
             return CardPages(front, back, back_start)
         except TimeoutError as error:
             raise CardError(f"it took longer than {CARD_SECONDS} seconds to draw") from error
         finally:
             page.close()
+
+    def _escape_media_names(self, text: str) -> str:
+        """Makes the media file names in a card's HTML work as addresses: `C# chord.png` has to be `C%23%20chord.png`.
+
+        It depends on which files there are, so it has to wait until new ones have been synced.
+        """
+
+        def escape(match: Match) -> str:
+            name = unescape(match["fname"])
+            if not _is_file(self._media_dir / name):
+                return match[0]
+            start, end = (at - match.start() for at in match.span("fname"))
+            return match[0][:start] + quote(name) + match[0][end:]
+
+        # Anki's own escaping leaves % and ? alone, since the name may be escaped already or be a web address. A name
+        # that is a file's exact name can't be either, so escape all of it first.
+        for pattern in MediaManager.html_media_regexps:
+            text = re.sub(pattern, escape, text)
+        return self._anki.encode_iri_paths(text)
 
     def _answer_request(self, route: Route, card_id: int, html: str) -> None:
         url = urlsplit(route.request.url)
