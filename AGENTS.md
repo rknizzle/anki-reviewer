@@ -9,8 +9,8 @@ server talk, the file layout and the decisions so far. If you change one of its 
 section, and the sections it affects, in the same PR.
 
 It isn't all built yet. Today there are the server, which makes bundles of today's cards for download, applies reviews
-and can sync with AnkiWeb (off by default), the device's logic, which also runs in a simulator on the Mac, and the
-firmware for the T4. The firmware compiles, but nobody has tried it on a real board.
+and can sync with AnkiWeb (off by default), the device's logic, which also runs in a simulator on the Mac, the firmware for
+the T4, and the 3D printed case. The firmware compiles and the case slices, but nobody has tried either for real.
 
 ## Never touch the real collection
 
@@ -30,6 +30,7 @@ They are gitignored and can't be recovered from git.
 - Python 3.9 in `venv/`, Flask served by waitress, the official `anki` package, Playwright (headless Chromium),
   Pillow and pytest.
 - The firmware is C++17 in PlatformIO 6.2 (`pio`), with doctest. Every library version is exact.
+- The case is build123d on Python 3.13, a uv project of its own in `cad/` with its own `.venv` and lock file.
 - No frontend app, database migrations, CI or deploy.
 
 | Path | What it is |
@@ -51,6 +52,9 @@ They are gitignored and can't be recovered from git.
 | `firmware/lib/tjpgd/` | A JPEG decoder by ChaN, copied unchanged. Don't edit it |
 | `firmware/sim/` | The simulator |
 | `firmware/test/test_core/` | Tests of `lib/core`. `fakes.h` has an SD card, a server and a user that go wrong on purpose |
+| `cad/params.py` | Every size of the case, with `unconfirmed` on the guesses, and `BOUGHT`, the one list of parts to buy. Standard library only |
+| `cad/parts.py`, `cad/bought.py`, `cad/assembly.py` | The printed parts, models of the bought ones, and the order they go together in |
+| `cad/README.md`, `cad/out/` | The user's guide to measuring, printing and assembling; the files to print, pictures and print times, made by `cad/build.py` |
 | `docs/` | The design doc and drawings |
 | `exporter_poc.py` | The proof of concept it grew from; renders one due card to `export_output/` |
 | `verify_scheduling.py` | Rates two due cards in a copy of the collection and prints the scheduling change |
@@ -74,6 +78,7 @@ uv venv --python 3.9 venv
 uv pip install --python venv/bin/python -r requirements.txt pytest pytest-xdist
 venv/bin/playwright install chromium
 pio pkg install -d firmware
+uv sync --project cad --locked
 ```
 
 Check, which must pass before a PR:
@@ -87,6 +92,7 @@ It runs these at the same time, and fails if any of them does. To run one alone:
 ```sh
 uvx ruff@0.17.8 check --select E9,F63,F7,F82 .
 venv/bin/python -W ignore -m pytest -q -n 4 --dist worksteal
+cad/.venv/bin/python -m pytest -c cad/pyproject.toml -q -n 2 --dist worksteal cad/tests
 pio test -d firmware -e native
 pio run -d firmware -e t4
 ```
@@ -115,6 +121,9 @@ runs it against the real server.
 `test_power.cpp` covers sleep, the battery and the buttons' timing, `test_self_test.cpp` the self-test, and
 `test_pins.cpp` checks `src/pins.h` against the ESP32's rules. What's in `firmware/src` can't be tested here, so keep it
 small, and put any decision in `lib/core`.
+
+`cad/tests` builds the case for the board as we think it is, 1 mm bigger, 1 mm smaller and with the 2.2" panel. For each it checks
+walls, gaps, overlaps with the bought parts, and that everything can go in, in the order `cad/README.md` gives.
 
 Two traps in the `anki` package: import `anki.collection` before any other `anki` module (`server/__init__.py` does),
 and don't answer cards in the same opening of the collection that built the study queue.
@@ -202,6 +211,19 @@ sim --help                                   # every command, including power cu
 
 Each run starts as if the device had just been turned on, and the folder is all it remembers. After a change to a screen,
 look at its PNG in the `--out` folder.
+
+## Changing the case
+
+```sh
+cad/.venv/bin/python -m cad.build                                                    # about 10 s
+cad/.venv/bin/python -m pytest -c cad/pyproject.toml -q -m slicing cad/tests         # about 20 s
+```
+
+The first makes `cad/out/` again: commit what it changes, and look at every picture. A test fails if the STLs are out of date. The
+second slices every part with PrusaSlicer's own MINI profile, and isn't in the check. Both run PrusaSlicer from the command line with
+a temporary settings folder: never open the user's. Don't upload the models to any service or tool.
+
+If the body's size changes, `docs/design.md`, `docs/sketches/handheld-mockup.svg` and `cad/README.md` say it too.
 
 ## High-risk areas
 

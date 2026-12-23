@@ -24,10 +24,10 @@ See [the mockup](sketches/handheld-mockup.svg), drawn to scale.
 
 | What | Size |
 | --- | --- |
-| Body | 78 x 108 x 20 mm, 8 mm corners, white |
+| Body | 82 x 108 x 23 mm, 8 mm corners, white |
 | Screen area | 48.96 x 36.72 mm, centered across, top edge 12 mm below the body's top edge |
 | Front buttons | Four round caps, 11.6 mm across, centers 15.24 mm apart (6 perfboard holes) and 20 mm below the screen area's bottom edge |
-| Side buttons | Two, 5 x 12 mm, on the right side, level with the screen |
+| Side buttons | Two, 5 x 12 mm, on the right side, level with the screen, halfway through the body's depth |
 
 | Front button, left to right | Color |
 | --- | --- |
@@ -37,6 +37,23 @@ See [the mockup](sketches/handheld-mockup.svg), drawn to scale.
 | Easy | light blue `#03a9f4` |
 
 The side buttons are page up and page down. USB and the power button are on the top edge.
+
+### The case
+
+[cad/README.md](../cad/README.md) is the user's guide to measuring, printing and assembling it. `cad/params.py` has every size
+and why it's what it is.
+
+- **Printed parts**, ten: front shell, back shell, carrier, four front caps, two side caps and the power button's plunger.
+- **Front shell.** Everything is mounted on it from behind. Two posts hold the board at its left end, four hold the front buttons'
+  perfboard, four the carrier, and two rails the side buttons' perfboard.
+- **Carrier.** It holds the battery, and its floor is the wall between the battery and the buttons' solder joints. There's a
+  wall all round the battery, 1 mm for it to swell, and nothing touches it but its tape.
+- **Back shell.** Two posts on it hold down the board's right end, and two ribs the side buttons' perfboard. Four M2 x 8 screws
+  close it. The seam has a lip inside, so no light shows.
+- **Openings.** USB (12 x 8 mm) and the plunger on top, the SD card's slot on the left. The card can be changed with the case
+  closed. The board's own three buttons and its boot button are covered.
+- **What sets the size.** The width comes from the board, which sits 5.5 mm off the screen's middle, and the side buttons beside it.
+  The depth comes from the battery behind the front buttons, and the plug on the board's header.
 
 ### Behavior
 
@@ -70,12 +87,12 @@ Checked against [LilyGo_Txx](https://github.com/Xinyuan-LilyGO/LilyGo_Txx) at co
 those disagree with this section, or don't say, it's listed under [Unconfirmed](#unconfirmed). Nothing has been
 measured or tried on a real board.
 
-- About 66 x 43 x 12 mm.
+- About 66 x 43 x 12 mm. The 43 is the screen's panel: the bare board is about 65.9 x 40.8 mm.
 - ESP32, 4 MB flash, 8 MB PSRAM.
 - ILI9341 screen, 320x240, 2.4".
 - microSD slot, IP5306 charger, micro USB.
 - Battery plug: 1.25 mm, 2-pin. **Check it before buying a battery** (see [Unconfirmed](#unconfirmed)).
-- Four 2 mm mounting holes.
+- Four 2 mm mounting holes, about 61 x 36 mm apart. In photos the panel covers the two at the antenna's end.
 - Battery voltage is read on GPIO 35 through a divider that halves it (two 100k resistors).
 
 **How the board sits:** seen from the front with USB on the top edge, the SD slot, battery plug and the board's
@@ -426,10 +443,8 @@ browser: it covers occlusions, fits the width and measures. `server/render.py` d
 | `tests/` | The server's tests |
 | `scripts/check.py` | Runs every check at the same time |
 | `firmware/` | PlatformIO project: `lib/core` (device logic, no Arduino code), `lib/tjpgd` (JPEG decoder), `src` (the T4; `pins.h` has every pin), `sim` (the simulator), `test` (tests of `lib/core`) |
-| `cad/` | The case, in build123d, as its own uv project |
+| `cad/` | The case, in build123d, as its own uv project. `cad/out/` has the files to print, pictures and print times |
 | `docs/` | This file and the guides |
-
-`cad/` is added by a later ticket.
 
 ### Libraries
 
@@ -446,6 +461,21 @@ The firmware's, with exact versions in `firmware/platformio.ini`:
 | Aileron Regular, made into `font.cpp` from the copy in Pillow | Text on the device's own screens | CC0 |
 | doctest 2.4.12 | Tests only | MIT |
 | zlib, macOS's own | Simulator only | zlib |
+
+The case's, with exact versions in `cad/uv.lock`. They only run on the user's computer: nothing of them is in the repo or in the
+files they make.
+
+| Library | Used for | License |
+| --- | --- | --- |
+| build123d 0.15.0 | The shapes | Apache 2.0 |
+| Open CASCADE, inside nanocct 8.0.2 | The same | LGPL 2.1 with an exception |
+| manifold3d 4.0.0 | Overlaps and cuts | Apache 2.0 |
+| trimesh 5.2.6 | Meshes | MIT |
+| PyVista 0.49.3 and VTK 9.7.3 | Pictures | MIT and BSD |
+| Pillow 13.0.0 | Labels in the pictures | MIT-CMU |
+| pytest 9.2.0 and pytest-xdist 3.9.0 | Tests only | MIT |
+
+PrusaSlicer (AGPL 3) isn't a library here: the build runs the user's own copy, if there is one, for the print times.
 
 ## Decisions
 
@@ -598,6 +628,29 @@ over-the-air updates.
 - The self-test leaves after 10 minutes without page up or page down. The front buttons don't count, because their pins
   are loose until they're soldered.
 
+### ANKI-8 (2026-12-23): the case
+
+- The body is 82 x 108 x 23 mm, not the mockup's 78 x 108 x 20. This changes ANKI-1's size, within the 4 mm its ticket allowed. The
+  board sits 5.5 mm off the screen's middle, so with the screen centered it needs 82 mm. The battery lies behind the buttons, and
+  the two together need 23. The caps, their colors and spacing, and their distance from the screen stay as they were.
+- The width and depth follow from the parts' sizes, with 82 and 23 as the least. A board 1 mm bigger makes the body 84 mm wide.
+- Two screws hold the board, not four, because the panel covers the other two holes. Their posts have slots, so the board can slide
+  0.5 mm each way. The window shows 1 mm around the picture, which hides the rest of an error.
+- The front buttons' perfboard is screwed to the front shell and not to the carrier, so that a press doesn't bend the carrier over
+  the battery.
+- The header's wires leave through a 20-pin ribbon plug without its clip. Dupont plugs are 14 mm long, and would make the body 27 mm
+  deep. Only 8 of the ribbon's 20 wires are used. The others, with the battery's voltage and 5 V in them, have to be cut off at
+  the plug.
+- If the panel is the 2.2" one, the window is 2.5 mm left of the middle. Centering it would take an 88 mm body.
+- The side switches are beside the antenna, where the mockup has them. They may weaken the Wi-Fi a little.
+- The plunger sticks out 2 mm, and stops short of the panel's edge, not just of the button. Otherwise the panel would catch on it
+  when the board goes in.
+- The fit test is cut out of the real shells instead of being drawn on its own, so it can't disagree with them.
+- The build gives the same files every time. The STEP file has no colors, because they come out in a random order.
+- PrusaSlicer runs from the command line with a new, empty settings folder each time, so the user's settings are never read or
+  changed. The check doesn't slice: `pytest -m slicing` does.
+- Nothing is uploaded: the models are checked and sliced on this computer.
+
 ## Unconfirmed
 
 Check these on the real board. The case and firmware should leave room for each to be wrong.
@@ -608,8 +661,11 @@ polarity is checked. The self-test is the firmware's test page (hold page up whi
 | What | Why it's unsure | How to check |
 | --- | --- | --- |
 | Board size (66 x 43 x 12 mm), and where the holes, screen, USB, SD slot, buttons and header are | Not measured. The user has a T4 V1.3 but not to hand | With everything unplugged, measure the size and each position from two edges with calipers |
-| Screen size, 2.4" | LilyGO's drawing is `T4V1.3-2.4inch.dwg`, but the schematic names the panel `TM022HDH26`, which looks like a 2.2" part number | On USB, show the self-test's colors and measure the lit area: about 49 x 37 mm is 2.4", 45 x 34 mm is 2.2" |
-| Battery plug, 1.25 mm pitch | The schematic's connectors are labeled `PH-2-WO`, and PH is normally a 2.0 mm family | With everything unplugged, measure between the centers of the socket's two pins with calipers, before buying |
+| What the case assumes about the board: the header is fitted and its pins face away from the screen; the panel covers the holes at the antenna's end; the power button is the one marked RST, 25 mm right of the holes' middle | From product photos, an article's pinout picture and LilyGO's own case | Look and measure before printing: [cad/README.md](../cad/README.md#1-measure) lists every size, and its fit test shows what's still off |
+| How the case prints and closes: gaps, screw holes, caps | Checked in the model and sliced, never printed | Print the fit test and go through its table |
+| Wi-Fi with the side switches beside the antenna | It depends on the wires | With the case closed, in the place the device will be used, the self-test should still connect to the Wi-Fi and get the server's reply |
+| Screen size, 2.4" | LilyGO's drawing of the panel is `T4V1.3-2.4inch.dwg`, but the schematic names the panel `TM022HDH26`, which looks like a 2.2" part number | On USB, show the self-test's colors and measure the lit area: about 49 x 37 mm is 2.4", 45 x 34 mm is 2.2" |
+| Battery plug, 1.25 mm pitch | An article's pinout picture says 1.25 mm, but the schematic's connectors are labeled `PH-2-WO`, and PH is normally a 2.0 mm family. The case has room for either | With everything unplugged, measure between the centers of the socket's two pins with calipers, before buying |
 | Battery plug polarity | Sellers wire these both ways | With everything unplugged, find the socket contact that beeps to the USB socket's shell: that's minus. It must meet the battery's minus wire (meter on DC volts at the loose battery's plug; don't let the probes touch). Check the board's marks agree |
 | PSRAM, 8 MB | The schematic's memory part is `PN18S32`, which may be 4 MB. The ESP32 maps only 4 MB directly either way, so don't rely on more | Read the part number on the memory chip and look up its size |
 | How the board sits (USB on top, SD, plug and buttons left, antenna right) | Derived from LilyGO's pinout picture and photo. Screen rotation depends on it | Hold it screen up, USB on top, and look. On USB, the self-test should be upright. If not, change `kUpsideDown` in `firmware/src/pins.h` |
