@@ -46,6 +46,35 @@ class Anki:
         with self.open() as col:
             return _add(col, deck, front).id
 
+    def add_occlusion(self, image, occlusions, header="", extra="", css="", script=None, back=None):
+        """A note of Anki's own image occlusion type: {cloze number: card ID}. `script` and `back` replace its template's."""
+        name = f"occlusion {uuid.uuid4().hex}.png"
+        with self.open() as col:
+            image.save(self.folder / name)
+            col.add_image_occlusion_notetype()
+            kind = col.models.by_name("Image Occlusion")
+            if css or back or script is not None:
+                kind = col.models.copy(kind)
+                kind["css"] += css
+                if script is not None:
+                    template = kind["tmpls"][0]
+                    for side in ("qfmt", "afmt"):
+                        start, end = template[side].index("<script>"), template[side].index("</script>")
+                        template[side] = f"{template[side][:start]}<script>{script}{template[side][end:]}"
+                if back:
+                    kind["tmpls"][0]["afmt"] = back
+                col.models.update_dict(kind)
+            col.add_image_occlusion_note(
+                notetype_id=kind["id"],
+                image_path=str(self.folder / name),
+                occlusions=occlusions,
+                header=header,
+                back_extra=extra,
+                tags=[],
+            )
+            note_id = col.db.scalar("select max(id) from notes")
+            return {col.get_card(card).ord + 1: card for card in col.card_ids_of_note(note_id)}
+
     def answer(self, card_id, rating):
         with self.open() as col:
             card = col.get_card(card_id)

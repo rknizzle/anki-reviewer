@@ -31,22 +31,31 @@ def _has_color(image, color):
     return sum(all(abs(a - b) < 40 for a, b in zip(pixel, color)) for pixel in pixels) > 500
 
 
-def test_a_real_bundle_from_request_to_upload(anki, device):
+def test_a_real_bundle_from_request_to_upload(anki, device, caplog):
     (anki.folder / "collection.media").mkdir(exist_ok=True)
     Image.new("RGB", (100, 100), (255, 0, 0)).save(anki.folder / "collection.media" / "red square.png")
     picture = anki.add_review_card(front='<img src="red square.png">')
     long = anki.add_review_card(front="line<br>" * 30)
     missing = anki.add_review_card(front='Still shown <img src="nowhere.png">')
+    red = Image.new("RGB", (100, 100), (255, 0, 0))
+    good = "{{c1::image-occlusion:rect:left=0:top=0:width=1:height=1}}"
+    covered = anki.add_occlusion(red, good)[1]
+    anki.add_occlusion(red, good.replace(":width=1", ""))  # its mask can't be drawn, so it's left out
 
     manifest = device.make_bundle()
 
     assert manifest["version"] == 1 and abs(manifest["created_at_ms"] - now_ms()) < 60_000
-    assert sorted(card_ids(manifest)) == sorted([picture, long, missing])
+    assert sorted(card_ids(manifest)) == sorted([picture, long, missing, covered])
     by_id = {int(card["card_id"]): card for card in manifest["cards"]}
     assert _has_color(_pages(device, manifest, by_id[picture], "front")[0], (255, 0, 0))
+    assert [_red_pixels(_pages(device, manifest, by_id[covered], side)[0]) > 500 for side in ("front", "back")] == [
+        False,
+        True,
+    ]
+    assert "one of its occlusion shapes is damaged" in caplog.text
     assert len(by_id[long]["front"]) > 1
     for card in manifest["cards"]:
-        assert card["back_start"] == 0
+        assert card["back_start"] == (len(card["front"]) - 1 if card is by_id[long] else 0)
         for side in ("front", "back"):
             for page in _pages(device, manifest, card, side):
                 assert (page.format, page.size) == ("JPEG", (320, 240))

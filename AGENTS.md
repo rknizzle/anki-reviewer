@@ -35,7 +35,8 @@ They are gitignored and can't be recovered from git.
 | `server/config.py` | Settings, from `server_config.json` |
 | `server/collection.py` | Opens the collection. Everything that needs it goes through here |
 | `server/queue.py` | Chooses today's cards |
-| `server/bundles.py`, `server/render.py` | Make bundles in the background; turn a card into pictures |
+| `server/bundles.py` | Makes bundles in the background |
+| `server/render.py`, `server/card.js` | Turn a card into pictures: the Python side, and the part that runs in the browser |
 | `server/reviews.py`, `server/ledger.py` | Apply an upload exactly once; the records that make that possible |
 | `tests/` | pytest tests, on temporary collections |
 | `docs/` | The design doc and drawings |
