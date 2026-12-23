@@ -73,17 +73,17 @@ It refuses if the collection has any cards.
 
 ## If you use FSRS
 
-If your deck options have FSRS on, **sync the handheld on the same day that you review on it.** An answer that reaches
-the server on the day it was given (Anki's day, which starts at 4 am unless you've changed it) gets the interval, due
-date and memory state that Anki itself would give. **One that arrives on a later day doesn't.** Anki works it out as if
-you had answered when it arrived, so the interval is too long, sometimes by far. With made-up cards, uploaded 3 days
-late: a review card rated Good got 54 days instead of 45, and a new card rated Good twice got 24 days instead of 4.
-This isn't fixed yet.
+Review and sync when you like. An answer gets the interval, due date and memory state for the day you gave it, even if it
+reaches the server days later. That goes for cards without FSRS too.
 
-That's from tests on made-up cards, with FSRS and Anki's scheduler on one computer. Check it once on your own cards:
-before step 10, sync Anki on your computer, find the card that the handheld shows, and note the time Anki puts over
-Good for it, without answering. Rate it Good on the handheld, sync both, and the card's info should show about that
-interval.
+This was tested on made-up cards on one computer, against Anki's own scheduler, up to 30 days late. It hasn't been tried
+on a real collection, or with the real AnkiWeb. So check it once on your own cards: before step 10, sync Anki on your
+computer, find the card that the handheld shows, and note the time Anki puts over Good for it, without answering. Rate
+it Good on the handheld, sync both, and the card's info should show about that interval. It can be a few days off for a long
+one: Anki prefers days with fewer reviews, and the server doesn't. If it's far off, stop and don't review more on the
+handheld.
+
+What still differs is small: see "Where a late answer still differs" in [the design doc](design.md#applying-reviews).
 
 ## If something is wrong
 

@@ -270,7 +270,7 @@ Only when step 7 worked.
 3. **Quit Anki, and copy your collection somewhere safe before anything else.** In Anki, File > Export, "Anki collection
    package", with media. If `db` in this folder already holds a collection, copy that too:
    `cp -Rp db ~/anki-collection-backup`.
-4. **If you use FSRS**, read [this](ankiweb.md#if-you-use-fsrs) first: sync on the day you review.
+4. **If you use FSRS**, read [this](ankiweb.md#if-you-use-fsrs) first: it has one card to compare with Anki.
 5. Follow [ankiweb.md](ankiweb.md#turning-it-on), every step in order. It turns on syncing with AnkiWeb, or downloads
    your collection from it, starts this server, has you put **this server's** access key in `config.txt` and download
    your own cards, and then check one review on your phone. Syncing with the real AnkiWeb has never been tried.
@@ -309,5 +309,5 @@ Things only real hardware can answer. The full list, with why each is unsure and
 | A large collection | After step 8, note how long the first sync takes, and the first download to the handheld, and that both finish |
 | A long first sync of pictures and sounds | Let `sync` or `first-download` run to the end: it exits with an error if media is missing. Cards drawn before their pictures arrive show without them |
 | A card from the image occlusion add-on | Only a copy made by hand has been tried. Look at some on the handheld: the front must hide the answer, and the text must be readable |
-| FSRS, if you use it | [Sync the day you review, and compare one card](ankiweb.md#if-you-use-fsrs): a late upload gets too long an interval |
+| FSRS, if you use it | [Compare one card with Anki](ankiweb.md#if-you-use-fsrs). Only made-up cards have been tried |
 | The real AnkiWeb | Step 8 |
